@@ -43,7 +43,10 @@ import {
   Forward,
   CornerUpLeft,
   Copy,
-  Pencil
+  Pencil,
+  Search,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-vue-next';
 
 const auth = useAuthStore();
@@ -206,6 +209,30 @@ const {
 
 const splitChatObj = computed(() => chat.chats.find(c => c.id === splitChatId.value) || null);
 const splitMessages = computed(() => splitChatId.value ? (chat.messages[splitChatId.value] || []) : []);
+
+// ===== ПОИСК ПО СООБЩЕНИЯМ ВНУТРИ ЧАТА =====
+const isChatSearchOpen = ref(false);
+const chatSearchQuery = ref('');
+const chatSearchIndex = ref(0);
+const chatSearchMatches = computed(() => {
+  const q = chatSearchQuery.value.trim().toLowerCase();
+  if (!q) return [];
+  return currentMessages.value.filter(m => m.content?.toLowerCase().includes(q));
+});
+const toggleChatSearch = () => {
+  isChatSearchOpen.value = !isChatSearchOpen.value;
+  if (!isChatSearchOpen.value) {
+    chatSearchQuery.value = '';
+    chatSearchIndex.value = 0;
+  }
+};
+const jumpToSearchMatch = (delta: number) => {
+  const total = chatSearchMatches.value.length;
+  if (total === 0) return;
+  chatSearchIndex.value = (chatSearchIndex.value + delta + total) % total;
+  const target = chatSearchMatches.value[chatSearchIndex.value];
+  if (target) scrollToMessage(target.id);
+};
 
 // ===== КОНТЕКСТНОЕ МЕНЮ =====
 const contextMenu = ref<{ x: number; y: number; msg: any } | null>(null);
@@ -1242,6 +1269,11 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           </div>
         </div>
         <div v-if="chat.activeChat" class="flex items-center gap-1.5">
+          <button @click="toggleChatSearch" title="Поиск по сообщениям"
+                  :class="['w-8 h-8 rounded-xl flex items-center justify-center transition-colors',
+                    isChatSearchOpen ? 'bg-[#3D7A5E]/20 text-[#3D7A5E]' : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200']">
+            <Search class="w-4 h-4" />
+          </button>
           <button @click="openAttachmentsModal(chat.activeChat.id, chat.activeChat.name || 'Чат', 'media')" title="Медиа" class="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/[0.04] dark:bg-white/[0.05] hover:bg-black/[0.08] dark:hover:bg-white/[0.09] text-xs text-slate-600 dark:text-slate-300 transition-colors">
             <ImageIcon class="w-3.5 h-3.5" />
             <span>Медиа</span>
@@ -1262,6 +1294,28 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           </button>
         </div>
       </header>
+
+      <!-- Полоска поиска по сообщениям -->
+      <div v-if="isChatSearchOpen && chat.activeChat"
+           class="px-3 py-2 border-b border-slate-200/70 dark:border-white/[0.06] bg-black/[0.02] dark:bg-white/[0.02] flex items-center gap-2 shrink-0">
+        <Search class="w-4 h-4 text-slate-400 shrink-0" />
+        <input v-model="chatSearchQuery" @input="chatSearchIndex = 0; if (chatSearchMatches[0]) scrollToMessage(chatSearchMatches[0].id)"
+               @keydown.enter.prevent="jumpToSearchMatch(1)"
+               type="text" placeholder="Поиск в чате..."
+               class="flex-1 bg-transparent text-xs outline-none select-text text-slate-900 dark:text-slate-100 placeholder:text-slate-400">
+        <span v-if="chatSearchQuery.trim()" class="text-[11px] font-mono text-slate-400 shrink-0">
+          {{ chatSearchMatches.length > 0 ? `${chatSearchIndex + 1}/${chatSearchMatches.length}` : '0' }}
+        </span>
+        <button @click="jumpToSearchMatch(-1)" :disabled="chatSearchMatches.length === 0" class="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-center text-slate-400 disabled:opacity-30">
+          <ChevronUp class="w-4 h-4" />
+        </button>
+        <button @click="jumpToSearchMatch(1)" :disabled="chatSearchMatches.length === 0" class="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-center text-slate-400 disabled:opacity-30">
+          <ChevronDown class="w-4 h-4" />
+        </button>
+        <button @click="toggleChatSearch" class="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-center text-slate-400">
+          <X class="w-4 h-4" />
+        </button>
+      </div>
 
       <!-- Полоска закреплённого сообщения -->
       <div v-if="latestPinnedMain" @click="scrollToMessage(latestPinnedMain.id)"
