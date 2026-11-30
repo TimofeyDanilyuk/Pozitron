@@ -106,6 +106,7 @@ public class ChatController : ControllerBase
                         .FirstOrDefault()
                     : null,
                 SentAt = m.SentAt,
+                EditedAt = m.EditedAt,
                 UserId = m.UserId,
                 Username = m.User!.Username,
                 AvatarUrl = m.User.AvatarUrl,
@@ -239,6 +240,33 @@ public class ChatController : ControllerBase
         }
 
         return Ok();
+    }
+
+    [HttpPut("{chatId}/messages/{messageId}")]
+    public async Task<IActionResult> EditMessage(Guid chatId, Guid messageId, [FromBody] EditMessageRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Content)) return BadRequest("Текст не может быть пустым");
+        var userId = CurrentUserId;
+        var message = await _context.Messages
+            .FirstOrDefaultAsync(m => m.Id == messageId && m.ChatId == chatId);
+
+        if (message == null) return NotFound();
+        if (message.UserId != userId) return Forbid();
+        if (message.Type != MessageType.Text) return BadRequest("Редактировать можно только текстовые сообщения");
+
+        message.Content = req.Content.Trim();
+        message.EditedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        await _hub.Clients.Group(chatId.ToString()).SendAsync("MessageEdited", new
+        {
+            chatId = chatId.ToString(),
+            messageId = messageId.ToString(),
+            content = message.Content,
+            editedAt = message.EditedAt
+        });
+
+        return Ok(new { content = message.Content, editedAt = message.EditedAt });
     }
 
     [HttpDelete("{chatId}/messages/{messageId}")]
@@ -475,6 +503,7 @@ public record MessageDto
     public string? Type { get; set; }
     public Guid? PackId { get; set; }
     public DateTime SentAt { get; set; }
+    public DateTime? EditedAt { get; set; }
     public Guid UserId { get; set; }
     public string? Username { get; set; }
     public string? AvatarUrl { get; set; }
@@ -485,4 +514,9 @@ public record MessageDto
     public string? ReplyToContent { get; set; }
     public string? ReplyToUsername { get; set; }
     public List<ReactionDto> Reactions { get; set; } = new();
+}
+
+public class EditMessageRequest
+{
+    public string Content { get; set; } = string.Empty;
 }

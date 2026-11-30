@@ -131,6 +131,7 @@ const forwardedData = computed(() => {
       </template>
       <template v-else>
         <span>{{ msg.content }}</span>
+        <span v-if="msg.editedAt" class="text-[10px] opacity-55 ml-1.5">изм.</span>
         <!-- Индикатор прочтения для своих сообщений -->
         <span v-if="isOwn" class="inline-flex items-center ml-2.5 translate-y-0.5 opacity-90" style="color: var(--chat-accent)">
           <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-current stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>

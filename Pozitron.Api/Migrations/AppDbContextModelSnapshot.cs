@@ -78,6 +78,9 @@ namespace Pozitron.Api.Migrations
                     b.Property<string>("Content")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("EditedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsPinned")
                         .HasColumnType("boolean");
 

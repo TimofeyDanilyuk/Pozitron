@@ -49,6 +49,20 @@ public class ChatHub : Hub
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, chatId);
     }
 
+    public async Task SendActivity(string chatId, string activity)
+    {
+        var userId = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var username = Context.User?.Identity?.Name ?? "Кто-то";
+        if (string.IsNullOrEmpty(userId)) return;
+        await Clients.OthersInGroup(chatId).SendAsync("UserActivity", new
+        {
+            chatId,
+            userId,
+            username,
+            activity
+        });
+    }
+
     public async Task SendMessage(string chatId, string content, string? replyToMessageId = null)
     {
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);

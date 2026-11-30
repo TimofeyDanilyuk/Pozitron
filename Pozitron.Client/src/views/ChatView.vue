@@ -42,7 +42,8 @@ import {
   ArrowDown,
   Forward,
   CornerUpLeft,
-  Copy
+  Copy,
+  Pencil
 } from 'lucide-vue-next';
 
 const auth = useAuthStore();
@@ -274,15 +275,6 @@ const onReplyFromMenu = () => {
   chat.setReply(contextMenu.value.msg);
   closeContextMenu();
 };
-const onReactFromMenu = () => {
-  if (!contextMenu.value) return;
-  reactionPicker.value = {
-    x: Math.max(12, Math.min(contextMenu.value.x, window.innerWidth - 280)),
-    y: Math.max(12, Math.min(contextMenu.value.y, window.innerHeight - 72)),
-    msgId: contextMenu.value.msg.id
-  };
-  contextMenu.value = null;
-};
 const sendReaction = async (emoji: string) => {
   if (!reactionPicker.value) return;
   await chat.addReaction(reactionPicker.value.msgId, emoji);
@@ -377,6 +369,30 @@ const forwardSelected = () => {
   const msgs = currentMessages.value.filter(m => selectedMessages.value.has(m.id));
   if (msgs.length > 0) forwardModalMessages.value = msgs;
 };
+const editingMessage = ref<{ id: string; chatId: string } | null>(null);
+const onEditFromMenu = () => {
+  if (!contextMenu.value) return;
+  const msg = contextMenu.value.msg;
+  editingMessage.value = { id: msg.id, chatId: msg.chatId };
+  messageInput.value = msg.content || '';
+  chat.setReply(null);
+  closeContextMenu();
+};
+const cancelEditing = () => {
+  editingMessage.value = null;
+  messageInput.value = '';
+};
+
+let lastTypingSent = 0;
+const onMessageInputTyping = () => {
+  if (!chat.activeChat || editingMessage.value) return;
+  const now = Date.now();
+  if (now - lastTypingSent > 1500) {
+    lastTypingSent = now;
+    chat.sendActivity(chat.activeChat.id, 'typing');
+  }
+};
+
 const onCopyFromMenu = async () => {
   if (!contextMenu.value) return;
   const text = contextMenu.value.msg.content || '';
@@ -462,6 +478,17 @@ const { isRecording, recordingDuration, toggleRecording, cancelRecording } = use
   finally { uploadingAttachment.value = false; }
 });
 
+const handleToggleRecording = async () => {
+  if (!chat.activeChat) return;
+  const next = isRecording.value ? 'idle' : 'recording';
+  await toggleRecording();
+  chat.sendActivity(chat.activeChat.id, next);
+};
+const handleCancelRecording = () => {
+  cancelRecording();
+  if (chat.activeChat) chat.sendActivity(chat.activeChat.id, 'idle');
+};
+
 // ===== ФАЙЛЫ (ДО 10 ШТ. С ПРЕВЬЮ) =====
 interface PendingFile {
   file: File;
@@ -524,7 +551,9 @@ const parseLastMessage = (text?: string) => {
   if (clean === 'Изображение' || clean === 'Фото') return { icon: 'image' as const, label: clean };
   if (clean === 'Видео') return { icon: 'video' as const, label: clean };
   if (clean === 'Голосовое') return { icon: 'voice' as const, label: clean };
-  if (clean === 'Стикер') return { icon: 'sticker' as const, label: clean };
+  if (clean === 'Стикер' || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)) {
+    return { icon: 'sticker' as const, label: 'Стикер' };
+  }
   return { icon: null, label: text };
 };
 const toggleSelectUser = (userId: string) => {
@@ -733,6 +762,13 @@ const compressChatImage = (file: File): Promise<File> => {
 
 const sendMessage = async () => {
   if (uploadingAttachment.value) return;
+  if (editingMessage.value) {
+    if (!messageInput.value.trim()) return;
+    await chat.editMessage(editingMessage.value.id, messageInput.value, editingMessage.value.chatId);
+    editingMessage.value = null;
+    messageInput.value = '';
+    return;
+  }
   if (!messageInput.value.trim() && pendingFiles.value.length === 0) return;
   const filesToSend = [...pendingFiles.value];
   if (filesToSend.length > 0) {
@@ -1188,7 +1224,10 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
             </div>
             <div class="min-w-0">
               <p class="font-bold text-sm truncate">{{ chat.activeChat.name || 'Чат' }}</p>
-              <div v-if="chat.activeChat.type === 0 && !chat.activeChat.isContact" class="text-[11px] text-slate-500 dark:text-slate-400">
+              <div v-if="chat.typingUsers[chat.activeChat.id]" class="text-[11px] font-medium text-[#3D7A5E] animate-pulse truncate">
+                {{ chat.typingUsers[chat.activeChat.id]?.activity === 'recording' ? `${chat.typingUsers[chat.activeChat.id]?.username} записывает голосовое...` : `${chat.typingUsers[chat.activeChat.id]?.username} печатает...` }}
+              </div>
+              <div v-else-if="chat.activeChat.type === 0 && !chat.activeChat.isContact" class="text-[11px] text-slate-500 dark:text-slate-400">
                 общий канал
               </div>
               <div v-else class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
@@ -1450,6 +1489,21 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
             <EmojiPicker v-if="isChatEmojiPickerOpen" class="mb-2" @select="(e) => { messageInput += e; isChatEmojiPickerOpen = false; }" />
           </Transition>
 
+          <!-- Плашка редактирования -->
+          <Transition name="picker">
+            <div v-if="editingMessage" class="mb-2">
+              <div class="flex items-center gap-2 surface-composer rounded-xl px-3 py-2 shadow-lg">
+                <div class="w-0.5 h-8 bg-[#3D7A5E] rounded-full shrink-0"></div>
+                <div class="flex-1 min-w-0">
+                  <p class="text-xs font-bold text-[#3D7A5E]">Редактирование сообщения</p>
+                </div>
+                <button @click="cancelEditing" class="shrink-0 w-6 h-6 flex items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-slate-400 transition-all">
+                  <X class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </Transition>
+
           <!-- Превью ответа -->
           <Transition name="picker">
             <div v-if="chat.replyingTo" class="mb-2">
@@ -1493,7 +1547,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
 
           <!-- Режим записи голосового -->
           <div v-if="isRecording" class="surface-composer rounded-2xl p-2 flex items-center gap-3">
-            <button @click="cancelRecording" title="Отменить запись"
+            <button @click="handleCancelRecording" title="Отменить запись"
                     class="p-2 rounded-xl text-red-500 hover:bg-red-500/10 transition-colors shrink-0">
               <Trash2 class="w-5 h-5" />
             </button>
@@ -1504,7 +1558,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
                 <span v-for="i in 16" :key="i" class="rec-wave-bar w-1 bg-[#3D7A5E] rounded-full" :style="{ animationDelay: `${(i % 5) * 0.12}s` }"></span>
               </div>
             </div>
-            <button @click="toggleRecording" title="Отправить голосовое"
+            <button @click="handleToggleRecording" title="Отправить голосовое"
                     class="bg-[#3D7A5E] hover:bg-[#346950] text-white p-2.5 rounded-xl transition-colors shrink-0">
               <Send class="w-5 h-5" />
             </button>
@@ -1534,7 +1588,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Smile class="w-5 h-5" />
             </button>
 
-            <textarea v-model="messageInput" @keydown="handleKeydown"
+            <textarea v-model="messageInput" @input="onMessageInputTyping" @keydown="handleKeydown"
                       :placeholder="chat.activeChat ? 'Сообщение...' : 'Выберите чат...'"
                       :disabled="!chat.activeChat" rows="1"
                       class="flex-1 min-w-0 bg-transparent border-none px-2 py-2 outline-none text-sm leading-tight placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:truncate select-text disabled:opacity-40 resize-none max-h-32 overflow-y-auto thin-scroll text-slate-900 dark:text-slate-100"
@@ -1545,7 +1599,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Send class="w-5 h-5" />
             </button>
 
-            <button v-else-if="chat.activeChat" @click="toggleRecording"
+            <button v-else-if="chat.activeChat" @click="handleToggleRecording"
                     class="bg-[#3D7A5E] hover:bg-[#346950] p-2.5 rounded-xl text-white transition-colors shrink-0 self-end">
               <Mic class="w-5 h-5" />
             </button>
@@ -1908,39 +1962,101 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
     <!-- КОНТЕКСТНОЕ МЕНЮ -->
     <Transition name="fade">
       <div v-if="contextMenu" class="fixed inset-0 z-50" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu">
-        <div :style="{ position: 'fixed', left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
-             class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden w-44" @click.stop>
-          <button @click="onReplyFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700">
-            <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Ответить
-          </button>
-          <button @click="onReactFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700 border-t border-slate-100 dark:border-slate-800">
-            <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/><path d="M8 14c1 2 7 2 8 0" stroke-linecap="round"/></svg>
-            Реакция
-          </button>
-          <button @click="onCopyFromMenu" v-if="contextMenu.msg.content" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700 border-t border-slate-100 dark:border-slate-800">
-            <Copy class="w-4 h-4 shrink-0" />
-            Копировать
-          </button>
-          <button @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700 border-t border-slate-100 dark:border-slate-800">
-            <Pin class="w-4 h-4 shrink-0" />
-            {{ contextMenu.msg.isPinned ? 'Открепить' : 'Закрепить' }}
-          </button>
-          <button @click="onForwardFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700 border-t border-slate-100 dark:border-slate-800">
-            <Forward class="w-4 h-4 shrink-0" />
-            Переслать
-          </button>
-          <button @click="onSelectFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:bg-slate-200 dark:active:bg-slate-700 border-t border-slate-100 dark:border-slate-800">
-            <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Выбрать
-          </button>
-          <!-- Только для своих сообщений -->
-          <template v-if="contextMenu.msg.userId === auth.user?.id">
-            <button @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all active:bg-red-100 dark:active:bg-red-500/20 border-t border-slate-100 dark:border-slate-800">
-              <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <!-- Мобильный режим: сильный блюр + центр -->
+        <div class="md:hidden fixed inset-0 bg-[#F3F1EC]/40 dark:bg-[#0E0F11]/50 backdrop-blur-2xl flex flex-col items-center justify-center p-4 gap-3">
+          <div class="surface-sheet rounded-full px-2.5 py-1.5 flex items-center gap-1 shadow-2xl" @click.stop>
+            <button v-for="emoji in quickReactions" :key="emoji"
+                    @click="chat.addReaction(contextMenu.msg.id, emoji); closeContextMenu()"
+                    class="w-9 h-9 flex items-center justify-center rounded-full text-xl hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all">
+              {{ emoji }}
+            </button>
+          </div>
+          <div class="max-w-xs w-full flex justify-center select-text max-h-56 overflow-y-auto thin-scroll" @click.stop>
+            <div class="rounded-2xl bg-[#FAF9F5] dark:bg-[#16181D] shadow-2xl p-0.5">
+              <MessageBubble
+                :msg="contextMenu.msg"
+                :is-own="contextMenu.msg.userId === auth.user?.id"
+                :on-sticker-click="(id) => { closeContextMenu(); onStickerClick(id); }"
+                :on-reply="() => {}"
+                :on-react="() => {}"
+                :scroll-to-message="() => {}"
+                :add-reaction="() => {}"
+                :current-user-id="auth.user?.id ?? ''"
+              />
+            </div>
+          </div>
+          <div class="surface-sheet rounded-2xl shadow-2xl overflow-hidden w-56" @click.stop>
+            <button @click="onReplyFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all">
+              <CornerUpLeft class="w-4 h-4 shrink-0" />
+              Ответить
+            </button>
+            <button @click="onCopyFromMenu" v-if="contextMenu.msg.content" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Copy class="w-4 h-4 shrink-0" />
+              Копировать
+            </button>
+            <button v-if="contextMenu.msg.userId === auth.user?.id && contextMenu.msg.type === 'Text'" @click="onEditFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Pencil class="w-4 h-4 shrink-0" />
+              Изменить
+            </button>
+            <button @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Pin class="w-4 h-4 shrink-0" />
+              {{ contextMenu.msg.isPinned ? 'Открепить' : 'Закрепить' }}
+            </button>
+            <button @click="onForwardFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Forward class="w-4 h-4 shrink-0" />
+              Переслать
+            </button>
+            <button @click="onSelectFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Выбрать
+            </button>
+            <button v-if="contextMenu.msg.userId === auth.user?.id" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-500/10 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Trash2 class="w-4 h-4 shrink-0" />
               Удалить
             </button>
-          </template>
+          </div>
+        </div>
+
+        <!-- Десктопный режим: реакции сверху + меню снизу у курсора -->
+        <div :style="{ position: 'fixed', left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
+             class="hidden md:flex flex-col gap-1.5" @click.stop>
+          <div class="surface-sheet rounded-full px-2 py-1 flex items-center gap-0.5 shadow-2xl">
+            <button v-for="emoji in quickReactions" :key="emoji"
+                    @click="chat.addReaction(contextMenu.msg.id, emoji); closeContextMenu()"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-90 transition-all">
+              {{ emoji }}
+            </button>
+          </div>
+          <div class="surface-sheet rounded-2xl shadow-2xl overflow-hidden w-48">
+            <button @click="onReplyFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all">
+              <CornerUpLeft class="w-4 h-4 shrink-0" />
+              Ответить
+            </button>
+            <button @click="onCopyFromMenu" v-if="contextMenu.msg.content" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Copy class="w-4 h-4 shrink-0" />
+              Копировать
+            </button>
+            <button v-if="contextMenu.msg.userId === auth.user?.id && contextMenu.msg.type === 'Text'" @click="onEditFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Pencil class="w-4 h-4 shrink-0" />
+              Изменить
+            </button>
+            <button @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Pin class="w-4 h-4 shrink-0" />
+              {{ contextMenu.msg.isPinned ? 'Открепить' : 'Закрепить' }}
+            </button>
+            <button @click="onForwardFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Forward class="w-4 h-4 shrink-0" />
+              Переслать
+            </button>
+            <button @click="onSelectFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Выбрать
+            </button>
+            <button v-if="contextMenu.msg.userId === auth.user?.id" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-500/10 transition-all border-t border-slate-100 dark:border-white/[0.06]">
+              <Trash2 class="w-4 h-4 shrink-0" />
+              Удалить
+            </button>
+          </div>
         </div>
       </div>
     </Transition>

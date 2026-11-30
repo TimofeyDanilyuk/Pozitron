@@ -8,6 +8,7 @@ public class Message
     public MessageType Type { get; set; } = MessageType.Text;
 
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
+    public DateTime? EditedAt { get; set; }
 
     public Guid UserId { get; set; }
     public User? User { get; set; }

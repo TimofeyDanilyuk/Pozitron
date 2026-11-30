@@ -17,6 +17,7 @@ export interface Message {
   type?: string;
   packId?: string;
   sentAt: string;
+  editedAt?: string | null;
   userId: string;
   username: string;
   avatarUrl?: string;
@@ -65,6 +66,7 @@ export const useChatStore = defineStore('chat', {
     stickerPacks: [] as StickerPack[],
     stickerPacksLoaded: false,
     replyingTo: null as Message | null,
+    typingUsers: {} as Record<string, { userId: string; username: string; activity: string; timeout?: ReturnType<typeof setTimeout> }>,
   }),
 
   getters: {
@@ -156,6 +158,28 @@ export const useChatStore = defineStore('chat', {
         const key = Object.keys(this.messages).find(k => k.toLowerCase() === chatId.toLowerCase());
         const msg = key ? this.messages[key]?.find(m => m.id.toLowerCase() === messageId.toLowerCase()) : undefined;
         if (msg) msg.isPinned = isPinned;
+      });
+
+      this.connection.on('MessageEdited', ({ chatId, messageId, content, editedAt }: { chatId: string, messageId: string, content: string, editedAt: string }) => {
+        const key = Object.keys(this.messages).find(k => k.toLowerCase() === chatId.toLowerCase());
+        const msg = key ? this.messages[key]?.find(m => m.id.toLowerCase() === messageId.toLowerCase()) : undefined;
+        if (msg) {
+          msg.content = content;
+          msg.editedAt = editedAt;
+        }
+      });
+
+      this.connection.on('UserActivity', ({ chatId, userId, username, activity }: { chatId: string, userId: string, username: string, activity: string }) => {
+        const prev = this.typingUsers[chatId];
+        if (prev?.timeout) clearTimeout(prev.timeout);
+        if (activity === 'idle') {
+          delete this.typingUsers[chatId];
+          return;
+        }
+        const timeout = setTimeout(() => {
+          delete this.typingUsers[chatId];
+        }, 3500);
+        this.typingUsers[chatId] = { userId, username, activity, timeout };
       });
 
       this.connection.onreconnected(async () => {
@@ -347,6 +371,18 @@ export const useChatStore = defineStore('chat', {
       const chatId = targetChatId || this.activeChat?.id;
       if (!chatId) return;
       await api.post(`/chat/${chatId}/messages/${messageId}/pin`);
+    },
+
+    async editMessage(messageId: string, content: string, targetChatId?: string) {
+      const chatId = targetChatId || this.activeChat?.id;
+      if (!chatId) return;
+      await api.put(`/chat/${chatId}/messages/${messageId}`, { content });
+    },
+
+    async sendActivity(chatId: string, activity: 'typing' | 'recording' | 'idle') {
+      try {
+        await this.connection?.invoke('SendActivity', chatId, activity);
+      } catch { /* ignore */ }
     },
 
     async togglePinChat(chatId: string) {
