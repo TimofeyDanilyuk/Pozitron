@@ -67,6 +67,8 @@ export const useChatStore = defineStore('chat', {
     stickerPacksLoaded: false,
     replyingTo: null as Message | null,
     typingUsers: {} as Record<string, { userId: string; username: string; activity: string; timeout?: ReturnType<typeof setTimeout> }>,
+    hasMoreMessages: {} as Record<string, boolean>,
+    loadingMore: false,
   }),
 
   getters: {
@@ -231,8 +233,9 @@ export const useChatStore = defineStore('chat', {
       this.replyingTo = null;
       await this.connection?.invoke('JoinChat', chat.id);
       if (!this.messages[chat.id]) {
-        const { data } = await api.get(`/chat/${chat.id}/messages`);
+        const { data } = await api.get(`/chat/${chat.id}/messages?skip=0&take=50`);
         this.messages[chat.id] = data;
+        this.hasMoreMessages[chat.id] = data.length >= 50;
       }
       await api.post(`/chat/${chat.id}/read`).catch(() => {});
     },
@@ -243,6 +246,23 @@ export const useChatStore = defineStore('chat', {
         this.messages[chatId] = data;
       }
       return this.messages[chatId];
+    },
+
+    async loadMoreMessages(chatId: string) {
+      if (this.loadingMore || this.hasMoreMessages[chatId] === false) return;
+      this.loadingMore = true;
+      try {
+        const current = this.messages[chatId] || [];
+        const { data } = await api.get<Message[]>(`/chat/${chatId}/messages?skip=${current.length}&take=50`);
+        this.hasMoreMessages[chatId] = data.length >= 50;
+        if (data.length > 0) {
+          const existingIds = new Set(current.map(m => m.id));
+          const older = data.filter(m => !existingIds.has(m.id));
+          this.messages[chatId] = [...older, ...current];
+        }
+      } finally {
+        this.loadingMore = false;
+      }
     },
 
     async sendMessage(content: string, targetChatId?: string) {

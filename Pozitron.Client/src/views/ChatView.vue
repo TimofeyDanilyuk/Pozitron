@@ -704,11 +704,21 @@ const scrollToMessage = (msgId: string) => {
   setTimeout(() => el.classList.remove('highlight-message'), 1500);
 };
 let markReadTimeout: ReturnType<typeof setTimeout> | null = null;
-const onMessagesScroll = () => {
+const onMessagesScroll = async () => {
   if (!messagesContainer.value) return;
   const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value;
   const distFromBottom = scrollHeight - scrollTop - clientHeight;
   showScrollButton.value = distFromBottom > 150;
+
+  // Подгрузка старых сообщений при скролле вверх
+  if (scrollTop <= 80 && chat.activeChat && chat.hasMoreMessages[chat.activeChat.id] && !chat.loadingMore) {
+    const prevHeight = scrollHeight;
+    await chat.loadMoreMessages(chat.activeChat.id);
+    await nextTick();
+    if (messagesContainer.value) {
+      messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight - prevHeight + scrollTop;
+    }
+  }
   if (distFromBottom <= 60 && chat.activeChat) {
     const hasUnread = currentMessages.value.some(m => !m.isRead && m.userId !== auth.user?.id);
     if (hasUnread && !markReadTimeout) {
@@ -1438,6 +1448,9 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
         </div>
 
         <template v-else>
+          <div v-if="chat.loadingMore" class="flex justify-center py-2">
+            <div class="w-5 h-5 border-2 border-[#3D7A5E] border-t-transparent rounded-full animate-spin"></div>
+          </div>
           <div v-if="currentMessages.length === 0" class="flex justify-center pt-10 opacity-30">
             <p class="text-sm italic">Сообщений пока нет. Будь первым!</p>
           </div>
