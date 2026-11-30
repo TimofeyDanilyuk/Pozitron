@@ -703,15 +703,36 @@ const scrollToMessage = (msgId: string) => {
   el.classList.add('highlight-message');
   setTimeout(() => el.classList.remove('highlight-message'), 1500);
 };
+let markReadTimeout: ReturnType<typeof setTimeout> | null = null;
 const onMessagesScroll = () => {
   if (!messagesContainer.value) return;
   const { scrollTop, scrollHeight, clientHeight } = messagesContainer.value;
-  showScrollButton.value = scrollHeight - scrollTop - clientHeight > 150;
+  const distFromBottom = scrollHeight - scrollTop - clientHeight;
+  showScrollButton.value = distFromBottom > 150;
+  if (distFromBottom <= 60 && chat.activeChat) {
+    const hasUnread = currentMessages.value.some(m => !m.isRead && m.userId !== auth.user?.id);
+    if (hasUnread && !markReadTimeout) {
+      const chatId = chat.activeChat.id;
+      markReadTimeout = setTimeout(async () => {
+        markReadTimeout = null;
+        try {
+          await api.post(`/chat/${chatId}/read`);
+          if (chat.activeChat?.id === chatId) chat.activeChat.unreadCount = 0;
+        } catch { /* ignore */ }
+      }, 300);
+    }
+  }
 };
 
 watch(() => currentMessages.value.length, (len, prevLen) => {
   if (len > (prevLen ?? 0)) {
-    scrollToBottom();
+    const lastMsg = currentMessages.value[len - 1];
+    const isOwnLast = lastMsg?.userId === auth.user?.id;
+    if (!showScrollButton.value || isOwnLast) {
+      scrollToBottom();
+    } else if (chat.activeChat && lastMsg && !lastMsg.isRead) {
+      chat.activeChat.unreadCount = (chat.activeChat.unreadCount || 0) + 1;
+    }
   }
   for (const msg of currentMessages.value) {
     if (msg.attachmentUrl) resolveUrl(msg.attachmentUrl);
@@ -730,6 +751,9 @@ onMounted(async () => {
   await chat.connect();
   await chat.loadChats();
   chatsLoading.value = false;
+  if (notificationPermission.value === 'granted') {
+    subscribeToWebPush();
+  }
   // Не открываем чат автоматически — пусть пользователь выбирает сам
 
   // Закрытие чата по Escape
@@ -747,6 +771,14 @@ const openChat = async (c: any) => {
   await chat.openChat(c);
   messagesLoading.value = false;
   mobileView.value = 'chat';
+  nextTick(() => {
+    const firstUnread = currentMessages.value.find(m => !m.isRead && m.userId !== auth.user?.id);
+    if (firstUnread) {
+      document.getElementById(`msg-${firstUnread.id}`)?.scrollIntoView({ block: 'center' });
+    } else {
+      messagesEnd.value?.scrollIntoView();
+    }
+  });
 };
 const compressChatImage = (file: File): Promise<File> => {
   if (!file.type.startsWith('image/') || file.type === 'image/gif' || file.size <= 300 * 1024) {
@@ -791,9 +823,11 @@ const sendMessage = async () => {
   if (uploadingAttachment.value) return;
   if (editingMessage.value) {
     if (!messageInput.value.trim()) return;
-    await chat.editMessage(editingMessage.value.id, messageInput.value, editingMessage.value.chatId);
+    const { id, chatId } = editingMessage.value;
+    const text = messageInput.value;
     editingMessage.value = null;
     messageInput.value = '';
+    await chat.editMessage(id, text, chatId);
     return;
   }
   if (!messageInput.value.trim() && pendingFiles.value.length === 0) return;
@@ -812,8 +846,10 @@ const sendMessage = async () => {
     }
   }
   if (messageInput.value.trim()) {
-    await chat.sendMessage(messageInput.value);
+    const text = messageInput.value;
     messageInput.value = '';
+    if (chat.activeChat) chat.sendActivity(chat.activeChat.id, 'idle');
+    await chat.sendMessage(text);
   }
   scrollToBottom();
 };
@@ -1030,6 +1066,54 @@ const shouldShowDateDivider = (index: number) => {
   const currMsg = currItem.kind === 'single' ? currItem.msg : currItem.primary;
   return new Date(prevMsg.sentAt).toDateString() !== new Date(currMsg.sentAt).toDateString();
 };
+const urlBase64ToUint8Array = (base64String: string) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+};
+
+const subscribeToWebPush = async () => {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { data } = await api.get<{ publicKey: string }>('/push/vapid-public-key');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(data.publicKey)
+      });
+    }
+    const json = sub.toJSON();
+    if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+      await api.post('/push/subscribe', {
+        endpoint: json.endpoint,
+        p256dh: json.keys.p256dh,
+        auth: json.keys.auth
+      });
+    }
+  } catch (e) {
+    console.error('Web Push subscribe error:', e);
+  }
+};
+
+const notificationPermission = ref<NotificationPermission>(
+  'Notification' in window ? Notification.permission : 'denied'
+);
+const requestNotificationPermission = async () => {
+  if (!('Notification' in window)) return;
+  const res = await Notification.requestPermission();
+  notificationPermission.value = res;
+  if (res === 'granted') {
+    await subscribeToWebPush();
+  }
+};
+
 const currentAvatar = computed(() => auth.user?.avatarUrl || '');
 </script>
 
@@ -1187,9 +1271,14 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           <div v-if="orderedChats.some(c => c.type === 1)" class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Личные</div>
           <div v-for="c in orderedChats.filter(c => c.type === 1)" :key="c.id" @click="openChat(c); isAllChatsOpen = false"
                :class="['flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors', chat.activeChat?.id === c.id ? 'bg-[#3D7A5E]/15 text-[#3D7A5E]' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]']">
-            <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-9 h-9 rounded-full object-cover shrink-0">
-            <div v-else class="w-9 h-9 rounded-full bg-[#3D7A5E]/15 text-[#3D7A5E] flex items-center justify-center text-xs font-bold shrink-0">
-              <span>{{ c.name?.[0]?.toUpperCase() || '?' }}</span>
+            <div class="relative shrink-0">
+              <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-9 h-9 rounded-full object-cover">
+              <div v-else class="w-9 h-9 rounded-full bg-[#3D7A5E]/15 text-[#3D7A5E] flex items-center justify-center text-xs font-bold">
+                <span>{{ c.name?.[0]?.toUpperCase() || '?' }}</span>
+              </div>
+              <span v-if="c.unreadCount > 0" class="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-[#3D7A5E] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                {{ c.unreadCount > 9 ? '9+' : c.unreadCount }}
+              </span>
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1">
@@ -1212,10 +1301,15 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           <div v-if="orderedChats.some(c => c.type === 0)" class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Групповые</div>
           <div v-for="c in orderedChats.filter(c => c.type === 0)" :key="c.id" @click="openChat(c); isAllChatsOpen = false"
                :class="['flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors', chat.activeChat?.id === c.id ? 'bg-[#3D7A5E]/15 text-[#3D7A5E]' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]']">
-            <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-9 h-9 rounded-full object-cover shrink-0">
-            <div v-else class="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/10 flex items-center justify-center text-xs font-bold shrink-0">
-              <Globe v-if="c.type === 0 && !c.isContact" class="w-4 h-4" />
-              <span v-else>{{ c.name?.[0]?.toUpperCase() || '?' }}</span>
+            <div class="relative shrink-0">
+              <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-9 h-9 rounded-full object-cover">
+              <div v-else class="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/10 flex items-center justify-center text-xs font-bold">
+                <Globe v-if="c.type === 0 && !c.isContact" class="w-4 h-4" />
+                <span v-else>{{ c.name?.[0]?.toUpperCase() || '?' }}</span>
+              </div>
+              <span v-if="c.unreadCount > 0" class="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-[#3D7A5E] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                {{ c.unreadCount > 9 ? '9+' : c.unreadCount }}
+              </span>
             </div>
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium truncate">{{ c.name || 'Чат' }}</p>
@@ -1503,6 +1597,10 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
       <Transition name="fade">
         <button v-if="showScrollButton && !isSelecting && !chat.replyingTo" @click="scrollToBottomSmooth"
                 class="absolute bottom-24 right-5 z-20 w-10 h-10 rounded-full bg-[#3D7A5E] hover:bg-[#346950] text-white shadow-lg flex items-center justify-center transition-all active:scale-90">
+          <span v-if="chat.activeChat && chat.activeChat.unreadCount > 0"
+                class="absolute -top-2 -right-1 min-w-5 h-5 px-1 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shadow">
+            {{ chat.activeChat.unreadCount > 99 ? '99+' : chat.activeChat.unreadCount }}
+          </span>
           <ArrowDown class="w-5 h-5" />
         </button>
       </Transition>
@@ -2000,7 +2098,24 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
                 </Transition>
               </div>
             </div>
-            <div class="mt-6 flex gap-3">
+            <div class="mt-4">
+              <button v-if="notificationPermission === 'default'" @click="requestNotificationPermission"
+                      class="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#3D7A5E]/15 hover:bg-[#3D7A5E]/25 text-[#3D7A5E] text-xs font-bold transition-colors">
+                <Bell class="w-4 h-4" />
+                <span>Включить уведомления</span>
+              </button>
+              <div v-else-if="notificationPermission === 'granted'"
+                   class="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-medium">
+                <Bell class="w-3.5 h-3.5" />
+                <span>Уведомления включены</span>
+              </div>
+              <div v-else
+                   class="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] text-slate-400 text-xs">
+                <BellOff class="w-3.5 h-3.5" />
+                <span>Уведомления запрещены в браузере</span>
+              </div>
+            </div>
+            <div class="mt-4 flex gap-3">
               <button @click="isProfileOpen = false; isEmojiPickerOpen = false" class="flex-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold py-3 rounded-xl text-sm transition-all active:scale-95">Отмена</button>
               <button @click="saveProfile" :disabled="isSaving" class="flex-1 bg-[#3D7A5E] hover:bg-[#346950] text-white font-bold py-3 rounded-xl text-sm shadow-lg active:scale-95 transition-all disabled:opacity-50">{{ isSaving ? 'Ждем...' : 'Сохранить' }}</button>
             </div>

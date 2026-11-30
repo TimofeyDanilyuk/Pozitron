@@ -5,6 +5,7 @@ using Pozitron.Api.Entitites;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
+using Pozitron.Api.Services;
 
 namespace Pozitron.Api.Hubs;
 
@@ -12,9 +13,14 @@ namespace Pozitron.Api.Hubs;
 public class ChatHub : Hub
 {
     private readonly AppDbContext _context;
+    private readonly WebPushService _push;
     public static readonly ConcurrentDictionary<string, string> OnlineUsers = new();
 
-    public ChatHub(AppDbContext context) => _context = context;
+    public ChatHub(AppDbContext context, WebPushService push)
+    {
+        _context = context;
+        _push = push;
+    }
 
     public override async Task OnConnectedAsync()
     {
@@ -145,6 +151,8 @@ public class ChatHub : Hub
                 });
             }
         }
+
+        _push.EnqueuePushToChatMembers(Guid.Parse(chatId), userId, user?.Username ?? "Pozitron", content, user?.AvatarUrl);
     }
 
     public async Task SendSticker(string chatId, string stickerId)

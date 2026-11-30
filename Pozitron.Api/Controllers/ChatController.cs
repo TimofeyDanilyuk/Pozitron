@@ -6,6 +6,7 @@ using Pozitron.Api.Entitites;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.SignalR;
 using Pozitron.Api.Hubs;
+using Pozitron.Api.Services;
 
 [Authorize]
 [ApiController]
@@ -15,12 +16,14 @@ public class ChatController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IHubContext<ChatHub> _hub;
     private readonly IWebHostEnvironment _environment;
+    private readonly WebPushService _push;
 
-    public ChatController(AppDbContext context, IHubContext<ChatHub> hub, IWebHostEnvironment environment)
+    public ChatController(AppDbContext context, IHubContext<ChatHub> hub, IWebHostEnvironment environment, WebPushService push)
     {
         _context = context;
         _hub = hub;
         _environment = environment;
+        _push = push;
     }
 
     private Guid CurrentUserId =>
@@ -83,7 +86,7 @@ public class ChatController : ControllerBase
     }
 
     [HttpGet("{chatId}/messages")]
-    public async Task<IActionResult> GetMessages(Guid chatId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
+    public async Task<IActionResult> GetMessages(Guid chatId, [FromQuery] int skip = 0, [FromQuery] int take = 200)
     {
         var messages = await _context.Messages
             .AsNoTracking()
@@ -471,6 +474,8 @@ public class ChatController : ControllerBase
                 });
             }
         }
+
+        _push.EnqueuePushToChatMembers(chatId, userId, user?.Username ?? "Pozitron", message.Content ?? "Вложение", user?.AvatarUrl);
 
         return Ok(new { message.Id, attachmentUrl, type = messageType.ToString() });
     }

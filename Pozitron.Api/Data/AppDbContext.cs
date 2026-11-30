@@ -21,6 +21,7 @@ namespace Pozitron.Api.Data
         public DbSet<UserContact> UserContacts => Set<UserContact>();
         public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
         public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
+        public DbSet<PushSubscriptionEntity> PushSubscriptions => Set<PushSubscriptionEntity>();
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

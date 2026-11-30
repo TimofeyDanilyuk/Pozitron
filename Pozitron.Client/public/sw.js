@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pozitron-v2';
+const CACHE_NAME = 'pozitron-v3';
 
 // Статика которую кешируем при установке
 const STATIC_ASSETS = [
@@ -57,6 +57,39 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       });
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  const data = event.data ? event.data.json() : {};
+  const title = data.title || 'Pozitron';
+  const body = data.body || 'Новое сообщение';
+  const icon = data.icon || '/app_icon_256.png';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      const isFocused = clientList.some(c => c.focused);
+      if (isFocused) return;
+      return self.registration.showNotification(title, {
+        body,
+        icon,
+        badge: '/app_icon_256.png',
+        tag: data.chatId || 'pozitron-msg',
+        renotify: true,
+        data: { url: '/chat' }
+      });
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      if (clients.openWindow) return clients.openWindow(event.notification.data?.url || '/chat');
     })
   );
 });
