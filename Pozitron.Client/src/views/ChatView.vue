@@ -653,21 +653,20 @@ const onMessagesScroll = () => {
   showScrollButton.value = scrollHeight - scrollTop - clientHeight > 150;
 };
 
-watch(currentMessages, (msgs, prevMsgs) => {
-  // Скроллим вниз только если добавилось новое сообщение, не при обновлении реакций
-  if (msgs.length > (prevMsgs?.length ?? 0)) {
+watch(() => currentMessages.value.length, (len, prevLen) => {
+  if (len > (prevLen ?? 0)) {
     scrollToBottom();
   }
-  for (const msg of msgs) {
+  for (const msg of currentMessages.value) {
     if (msg.attachmentUrl) resolveUrl(msg.attachmentUrl);
   }
-}, { deep: true });
+}, { immediate: true });
 
-watch(splitMessages, (msgs) => {
-  for (const msg of msgs) {
+watch(() => splitMessages.value.length, () => {
+  for (const msg of splitMessages.value) {
     if (msg.attachmentUrl) resolveUrl(msg.attachmentUrl);
   }
-}, { deep: true });
+}, { immediate: true });
 
 onMounted(async () => {
   initTheme();
@@ -693,6 +692,45 @@ const openChat = async (c: any) => {
   messagesLoading.value = false;
   mobileView.value = 'chat';
 };
+const compressChatImage = (file: File): Promise<File> => {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif' || file.size <= 300 * 1024) {
+    return Promise.resolve(file);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const max = 1920;
+      let { width, height } = img;
+      if (width > max || height > max) {
+        if (width > height) {
+          height = Math.round((height * max) / width);
+          width = max;
+        } else {
+          width = Math.round((width * max) / height);
+          height = max;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { resolve(file); return; }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob((blob) => {
+        if (!blob || blob.size >= file.size) { resolve(file); return; }
+        resolve(new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' }));
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+};
+
 const sendMessage = async () => {
   if (uploadingAttachment.value) return;
   if (!messageInput.value.trim() && pendingFiles.value.length === 0) return;
@@ -700,7 +738,8 @@ const sendMessage = async () => {
   if (filesToSend.length > 0) {
     uploadingAttachment.value = true;
     try {
-      await Promise.all(filesToSend.map(item => chat.uploadAttachment(item.file)));
+      const prepared = await Promise.all(filesToSend.map(item => compressChatImage(item.file)));
+      await Promise.all(prepared.map(file => chat.uploadAttachment(file)));
       filesToSend.forEach(item => URL.revokeObjectURL(item.previewUrl));
       pendingFiles.value = [];
     } catch {

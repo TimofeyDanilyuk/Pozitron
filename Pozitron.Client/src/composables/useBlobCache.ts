@@ -9,6 +9,23 @@ export function useBlobCache() {
     if (blobCache.has(url)) return blobCache.get(url)!;
     try {
       const path = new URL(url).pathname.replace('/api', '');
+      const cacheKey = new Request(url);
+      if ('caches' in window) {
+        const cache = await caches.open('pozitron-media-v1');
+        const cached = await cache.match(cacheKey);
+        if (cached) {
+          const blob = await cached.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          blobCache.set(url, blobUrl);
+          return blobUrl;
+        }
+        const response = await api.get(path, { responseType: 'blob' });
+        const contentType = response.headers['content-type'] || response.data.type || 'application/octet-stream';
+        await cache.put(cacheKey, new Response(response.data, { headers: { 'Content-Type': contentType } }));
+        const blobUrl = URL.createObjectURL(response.data);
+        blobCache.set(url, blobUrl);
+        return blobUrl;
+      }
       const response = await api.get(path, { responseType: 'blob' });
       const blobUrl = URL.createObjectURL(response.data);
       blobCache.set(url, blobUrl);

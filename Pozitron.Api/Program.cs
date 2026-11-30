@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Pozitron.Api.Data;
@@ -25,6 +26,12 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 });
 
 builder.Services.AddSignalR();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
 
 builder.Services.AddCors(options =>
 {
@@ -127,6 +134,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.UseResponseCompression();
 app.UseDefaultFiles();
 
 // 1. Фронтенд — JS, CSS, иконки из wwwroot
@@ -151,6 +159,10 @@ if (Directory.Exists(uploadPath))
                 ctx.Context.Response.StatusCode = 403;
                 ctx.Context.Response.ContentLength = 0;
                 ctx.Context.Response.Body = Stream.Null;
+            }
+            else
+            {
+                ctx.Context.Response.Headers["Cache-Control"] = "public, max-age=604800";
             }
         }
     });

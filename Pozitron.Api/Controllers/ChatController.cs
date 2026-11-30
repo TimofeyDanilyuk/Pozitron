@@ -32,6 +32,7 @@ public class ChatController : ControllerBase
         var userId = CurrentUserId;
 
         var general = await _context.ChatMembers
+            .AsNoTracking()
             .Where(cm => cm.UserId == userId && cm.Chat!.Type == ChatType.General)
             .Select(cm => new ChatDto
             {
@@ -85,6 +86,7 @@ public class ChatController : ControllerBase
     public async Task<IActionResult> GetMessages(Guid chatId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
     {
         var messages = await _context.Messages
+            .AsNoTracking()
             .Where(m => m.ChatId == chatId)
             .OrderByDescending(m => m.SentAt)
             .Skip(skip)
