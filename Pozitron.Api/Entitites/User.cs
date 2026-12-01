@@ -19,6 +19,7 @@ namespace Pozitron.Api.Entitites
         public string? SecurityAnswerHash { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        public string? LastSeenVersion { get; set; }
 
         public List<Message> Messages { get; set; } = new();
         public List<UserAvatar> Avatars { get; set; } = new();
@@ -41,6 +42,14 @@ namespace Pozitron.Api.Entitites
         public string Endpoint { get; set; } = string.Empty;
         public string P256dh { get; set; } = string.Empty;
         public string Auth { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    public class AppRelease
+    {
+        public Guid Id { get; set; }
+        public string Version { get; set; } = string.Empty;
+        public string Notes { get; set; } = string.Empty;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 
