@@ -46,7 +46,8 @@ import {
   Pencil,
   Search,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  Users
 } from 'lucide-vue-next';
 
 const auth = useAuthStore();
@@ -209,6 +210,55 @@ const {
 
 const splitChatObj = computed(() => chat.chats.find(c => c.id === splitChatId.value) || null);
 const splitMessages = computed(() => splitChatId.value ? (chat.messages[splitChatId.value] || []) : []);
+
+// ===== СОЗДАНИЕ ГРУППЫ =====
+const isCreateGroupOpen = ref(false);
+const groupName = ref('');
+const groupAvatarFile = ref<File | undefined>(undefined);
+const groupAvatarPreview = ref('');
+const groupMemberRoles = ref<Record<string, number>>({});
+const creatingGroup = ref(false);
+
+const openCreateGroup = async () => {
+  isAllChatsOpen.value = false;
+  isCreateGroupOpen.value = true;
+  groupName.value = '';
+  groupAvatarFile.value = undefined;
+  groupAvatarPreview.value = '';
+  groupMemberRoles.value = {};
+  if (chat.allUsers.length === 0) await chat.loadAllUsers();
+};
+
+const onGroupAvatarSelected = (e: Event) => {
+  const target = e.target as HTMLInputElement;
+  if (target.files && target.files[0]) {
+    groupAvatarFile.value = target.files[0];
+    groupAvatarPreview.value = URL.createObjectURL(target.files[0]);
+    target.value = '';
+  }
+};
+
+const toggleGroupMember = (userId: string) => {
+  if (userId in groupMemberRoles.value) {
+    delete groupMemberRoles.value[userId];
+  } else {
+    groupMemberRoles.value[userId] = 0; // Пользователь
+  }
+  groupMemberRoles.value = { ...groupMemberRoles.value };
+};
+
+const submitCreateGroup = async () => {
+  if (!groupName.value.trim() || creatingGroup.value) return;
+  creatingGroup.value = true;
+  try {
+    const members = Object.entries(groupMemberRoles.value).map(([userId, role]) => ({ userId, role }));
+    await chat.createGroupChat(groupName.value.trim(), members, groupAvatarFile.value);
+    isCreateGroupOpen.value = false;
+    mobileView.value = 'chat';
+  } finally {
+    creatingGroup.value = false;
+  }
+};
 
 // ===== ПОИСК ПО СООБЩЕНИЯМ ВНУТРИ ЧАТА =====
 const isChatSearchOpen = ref(false);
@@ -764,6 +814,7 @@ onMounted(async () => {
   if (notificationPermission.value === 'granted') {
     subscribeToWebPush();
   }
+  checkAppUpdates();
   // Не открываем чат автоматически — пусть пользователь выбирает сам
 
   // Закрытие чата по Escape
@@ -1112,6 +1163,35 @@ const subscribeToWebPush = async () => {
   }
 };
 
+const appUpdateModal = ref<{ latestVersion: string; updates: { version: string; notes: string; createdAt: string }[] } | null>(null);
+const isUpdatingApp = ref(false);
+
+const checkAppUpdates = async () => {
+  try {
+    const { data } = await api.get<{ hasUpdates: boolean; latestVersion: string | null; updates: any[] }>('/app/updates');
+    if (data.hasUpdates && data.latestVersion && data.updates.length > 0) {
+      appUpdateModal.value = { latestVersion: data.latestVersion, updates: data.updates };
+    }
+  } catch { /* ignore */ }
+};
+
+const applyAppUpdate = async () => {
+  if (!appUpdateModal.value || isUpdatingApp.value) return;
+  isUpdatingApp.value = true;
+  try {
+    await api.post('/app/mark-seen', { version: appUpdateModal.value.latestVersion });
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+    }
+  } catch { /* ignore */ }
+  window.location.reload();
+};
+
 const notificationPermission = ref<NotificationPermission>(
   'Notification' in window ? Notification.permission : 'denied'
 );
@@ -1258,6 +1338,11 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
         <div class="p-4 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between">
           <h3 class="font-semibold text-sm">Все диалоги</h3>
           <div class="flex items-center gap-2">
+            <button @click="openCreateGroup" title="Создать группу"
+                    class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D7A5E]/15 text-[#3D7A5E] text-xs font-medium hover:bg-[#3D7A5E]/25 transition-colors">
+              <Users class="w-3.5 h-3.5" />
+              <span>Группа</span>
+            </button>
             <button @click="handleLogout" title="Выйти" class="w-8 h-8 rounded-lg hover:bg-red-500/10 text-slate-400 hover:text-red-500 flex items-center justify-center transition-colors">
               <LogOut class="w-4 h-4" />
             </button>
@@ -1308,8 +1393,8 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Columns2 class="w-4 h-4" />
             </button>
           </div>
-          <div v-if="orderedChats.some(c => c.type === 0)" class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Групповые</div>
-          <div v-for="c in orderedChats.filter(c => c.type === 0)" :key="c.id" @click="openChat(c); isAllChatsOpen = false"
+          <div v-if="orderedChats.some(c => c.type === 0 || c.type === 2)" class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Групповые</div>
+          <div v-for="c in orderedChats.filter(c => c.type === 0 || c.type === 2)" :key="c.id" @click="openChat(c); isAllChatsOpen = false"
                :class="['flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors', chat.activeChat?.id === c.id ? 'bg-[#3D7A5E]/15 text-[#3D7A5E]' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]']">
             <div class="relative shrink-0">
               <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-9 h-9 rounded-full object-cover">
@@ -2460,6 +2545,77 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               Отмена
             </button>
           </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- МОДАЛКА СОЗДАНИЯ ГРУППЫ -->
+    <Transition name="fade">
+      <div v-if="isCreateGroupOpen" @click="isCreateGroupOpen = false" class="fixed inset-0 z-[75] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div @click.stop class="surface-sheet rounded-3xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+          <div class="p-4 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between">
+            <h3 class="font-semibold text-sm">Создать группу</h3>
+            <button @click="isCreateGroupOpen = false" class="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 flex items-center justify-center text-slate-400">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+          <div class="p-4 space-y-4 overflow-y-auto thin-scroll flex-1">
+            <div class="flex items-center gap-3">
+              <label class="w-14 h-14 rounded-2xl bg-[#3D7A5E]/15 text-[#3D7A5E] flex items-center justify-center cursor-pointer overflow-hidden shrink-0 border border-[#3D7A5E]/30">
+                <img v-if="groupAvatarPreview" :src="groupAvatarPreview" class="w-full h-full object-cover">
+                <Camera v-else class="w-5 h-5" />
+                <input type="file" class="hidden" accept="image/*" @change="onGroupAvatarSelected">
+              </label>
+              <input v-model="groupName" type="text" placeholder="Название группы..."
+                     class="flex-1 bg-black/[0.04] dark:bg-white/[0.05] border border-slate-200 dark:border-white/[0.08] rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-[#3D7A5E] select-text">
+            </div>
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Участники и права</p>
+              <div class="space-y-1.5 max-h-60 overflow-y-auto thin-scroll">
+                <div v-for="u in chat.allUsers.filter(x => x.id !== auth.user?.id)" :key="u.id"
+                     class="flex items-center gap-2.5 p-2 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
+                  <input type="checkbox" :checked="u.id in groupMemberRoles" @change="toggleGroupMember(u.id)"
+                         class="w-4 h-4 accent-[#3D7A5E] rounded cursor-pointer">
+                  <span class="text-sm flex-1 truncate">{{ u.emojiPrefix }} {{ u.username }}</span>
+                  <select v-if="u.id in groupMemberRoles" v-model.number="groupMemberRoles[u.id]"
+                          class="text-xs bg-black/[0.05] dark:bg-white/[0.08] rounded-lg px-2 py-1 outline-none">
+                    <option :value="0">Пользователь</option>
+                    <option :value="1">Редактор</option>
+                    <option :value="2">Админ</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="p-4 border-t border-slate-200/80 dark:border-white/[0.08]">
+            <button @click="submitCreateGroup" :disabled="!groupName.trim() || creatingGroup"
+                    class="w-full py-2.5 rounded-xl bg-[#3D7A5E] hover:bg-[#346950] text-white text-sm font-semibold transition-colors disabled:opacity-40">
+              {{ creatingGroup ? 'Создание...' : 'Создать группу' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- МОДАЛКА ОБНОВЛЕНИЯ PWA -->
+    <Transition name="fade">
+      <div v-if="appUpdateModal" class="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="surface-sheet rounded-3xl w-full max-w-sm p-5 space-y-4 shadow-2xl">
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-[#3D7A5E]">Доступно обновление</p>
+            <h3 class="text-lg font-bold mt-0.5">Pozitron v{{ appUpdateModal.latestVersion }}</h3>
+          </div>
+          <div class="max-h-60 overflow-y-auto thin-scroll space-y-3 pr-1">
+            <div v-for="u in appUpdateModal.updates" :key="u.version"
+                 class="p-3 rounded-2xl bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.05] dark:border-white/[0.06] space-y-1">
+              <p class="text-xs font-bold text-[#3D7A5E]">Версия {{ u.version }}</p>
+              <p class="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">{{ u.notes }}</p>
+            </div>
+          </div>
+          <button @click="applyAppUpdate" :disabled="isUpdatingApp"
+                  class="w-full py-3 rounded-2xl bg-[#3D7A5E] hover:bg-[#346950] text-white text-sm font-semibold transition-colors disabled:opacity-50">
+            {{ isUpdatingApp ? 'Обновление...' : 'Обновить сейчас' }}
+          </button>
         </div>
       </div>
     </Transition>

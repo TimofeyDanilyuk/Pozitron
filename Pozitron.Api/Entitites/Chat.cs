@@ -4,7 +4,8 @@ public class Chat
 {
     public Guid Id { get; set; }
     public ChatType Type { get; set; }
-    public string? Name { get; set; } // для общего канала
+    public string? Name { get; set; } // для общего канала и групп
+    public string? AvatarUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<ChatMember> Members { get; set; } = new();
@@ -20,10 +21,19 @@ public class ChatMember
     public User? User { get; set; }
     public int UnreadCount { get; set; } = 0;
     public bool IsPinned { get; set; } = false;
+    public GroupRole Role { get; set; } = GroupRole.Member;
+}
+
+public enum GroupRole
+{
+    Member,
+    Editor,
+    Admin
 }
 
 public enum ChatType
 {
     General,  // общий канал
-    Direct    // личные сообщения
+    Direct,   // личные сообщения
+    Group     // групповой чат
 }

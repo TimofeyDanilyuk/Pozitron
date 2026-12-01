@@ -410,5 +410,20 @@ export const useChatStore = defineStore('chat', {
       const c = this.chats.find(x => x.id === chatId);
       if (c) c.isPinned = data.isPinned;
     },
+
+    async createGroupChat(name: string, members: { userId: string; role: number }[], avatar?: File) {
+      const formData = new FormData();
+      formData.append('name', name);
+      formData.append('membersJson', JSON.stringify(members));
+      if (avatar) formData.append('avatar', avatar);
+      const { data } = await api.post('/chat/group', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      await this.loadChats();
+      await this.connection?.invoke('JoinChat', data.id);
+      const created = this.chats.find(c => c.id === data.id);
+      if (created) await this.openChat(created);
+      return data;
+    },
   }
 });

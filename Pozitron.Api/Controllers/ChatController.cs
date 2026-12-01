@@ -36,12 +36,13 @@ public class ChatController : ControllerBase
 
         var general = await _context.ChatMembers
             .AsNoTracking()
-            .Where(cm => cm.UserId == userId && cm.Chat!.Type == ChatType.General)
+            .Where(cm => cm.UserId == userId && (cm.Chat!.Type == ChatType.General || cm.Chat!.Type == ChatType.Group))
             .Select(cm => new ChatDto
             {
                 Id = cm.Chat!.Id,
                 Type = cm.Chat.Type,
                 Name = cm.Chat.Name,
+                AvatarUrl = cm.Chat.AvatarUrl,
                 UnreadCount = cm.UnreadCount,
                 IsPinned = cm.IsPinned,
                 LastMessage = cm.Chat.Messages
@@ -294,6 +295,64 @@ public class ChatController : ControllerBase
         return Ok();
     }
 
+    [HttpPost("group")]
+    public async Task<IActionResult> CreateGroup([FromForm] string name, [FromForm] string membersJson, IFormFile? avatar)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return BadRequest("Укажите название группы");
+        var userId = CurrentUserId;
+
+        string? avatarUrl = null;
+        if (avatar != null && avatar.Length > 0)
+        {
+            var rootPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
+                ?? Path.Combine(_environment.WebRootPath ?? Directory.GetCurrentDirectory(), "uploads");
+            var folderPath = Path.Combine(rootPath, "avatars");
+            if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
+            var ext = Path.GetExtension(avatar.FileName).ToLower();
+            if (string.IsNullOrEmpty(ext)) ext = ".jpg";
+            var fileName = $"{Guid.NewGuid()}{ext}";
+            using (var stream = new FileStream(Path.Combine(folderPath, fileName), FileMode.Create))
+                await avatar.CopyToAsync(stream);
+            avatarUrl = $"/uploads/avatars/{fileName}";
+        }
+
+        var chat = new Chat
+        {
+            Id = Guid.NewGuid(),
+            Type = ChatType.Group,
+            Name = name.Trim(),
+            AvatarUrl = avatarUrl,
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Chats.Add(chat);
+        _context.ChatMembers.Add(new ChatMember
+        {
+            ChatId = chat.Id,
+            UserId = userId,
+            Role = GroupRole.Admin
+        });
+
+        if (!string.IsNullOrWhiteSpace(membersJson))
+        {
+            var parsed = System.Text.Json.JsonSerializer.Deserialize<List<GroupMemberDto>>(membersJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (parsed != null)
+            {
+                foreach (var m in parsed.Where(x => x.UserId != userId).DistinctBy(x => x.UserId))
+                {
+                    _context.ChatMembers.Add(new ChatMember
+                    {
+                        ChatId = chat.Id,
+                        UserId = m.UserId,
+                        Role = Enum.IsDefined(typeof(GroupRole), m.Role) ? (GroupRole)m.Role : GroupRole.Member
+                    });
+                }
+            }
+        }
+
+        await _context.SaveChangesAsync();
+        return Ok(new { id = chat.Id, name = chat.Name, avatarUrl = chat.AvatarUrl, type = chat.Type });
+    }
+
     [HttpPost("{chatId}/pin")]
     public async Task<IActionResult> TogglePinChat(Guid chatId)
     {
@@ -524,4 +583,10 @@ public record MessageDto
 public class EditMessageRequest
 {
     public string Content { get; set; } = string.Empty;
+}
+
+public class GroupMemberDto
+{
+    public Guid UserId { get; set; }
+    public int Role { get; set; }
 }
