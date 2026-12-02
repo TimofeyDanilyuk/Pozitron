@@ -45,5 +45,6 @@ public enum MessageType
     Voice,
     Emoji,
     Sticker,
-    File
+    File,
+    System
 }

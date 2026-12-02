@@ -204,11 +204,9 @@ public class ChatHub : Hub
         var existing = await _context.MessageReactions
             .FirstOrDefaultAsync(r => r.MessageId == msgGuid && r.UserId == userId && r.Emoji == emoji);
 
-        string action;
         if (existing != null)
         {
             _context.MessageReactions.Remove(existing);
-            action = "removed";
         }
         else
         {
@@ -225,7 +223,6 @@ public class ChatHub : Hub
                 UserId = userId,
                 Emoji = emoji
             });
-            action = "added";
         }
 
         await _context.SaveChangesAsync();

@@ -131,6 +131,34 @@ namespace Pozitron.Api.Controllers
             return Ok(new { message = "Пароль успешно изменён!" });
         }
 
+        [Authorize]
+        [HttpPost("change-password")]
+        public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
+        {
+            if (string.IsNullOrEmpty(request.CurrentPassword) || string.IsNullOrEmpty(request.NewPassword))
+                return BadRequest("Укажи текущий и новый пароль.");
+
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var user = await _context.Users.FindAsync(userId);
+            if (user == null)
+                return NotFound("Пользователь не найден.");
+
+            if (!BC.Verify(request.CurrentPassword, user.PasswordHash))
+                return BadRequest("Текущий пароль указан неверно.");
+
+            var passwordError = ValidatePassword(request.NewPassword);
+            if (passwordError != null)
+                return BadRequest(passwordError);
+
+            user.PasswordHash = BC.HashPassword(request.NewPassword);
+            await _context.SaveChangesAsync();
+
+            return Ok(new { message = "Пароль успешно изменён!" });
+        }
+
         private static string? ValidatePassword(string password)
         {
             if (password.Length < 8)
@@ -179,4 +207,5 @@ namespace Pozitron.Api.Controllers
     public record RegisterRequest(string Username, string Password, string SecurityQuestion, string SecurityAnswer);
     public record LoginRequest(string Username, string Password);
     public record RecoverRequest(string Username, string SecurityAnswer, string NewPassword);
+    public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 }

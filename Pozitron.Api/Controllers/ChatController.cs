@@ -59,15 +59,26 @@ public class ChatController : ControllerBase
             })
             .ToListAsync();
 
-        var dms = await _context.ChatMembers
+        var contactIds = (await _context.UserContacts
+            .AsNoTracking()
+            .Where(uc => uc.UserId == userId)
+            .Select(uc => uc.ContactId)
+            .ToListAsync()).ToHashSet();
+
+        var dmRows = await _context.ChatMembers
+            .AsNoTracking()
             .Where(cm => cm.UserId == userId && cm.Chat!.Type == ChatType.Direct)
-            .Include(cm => cm.Chat)
-                .ThenInclude(c => c!.Members)
-                    .ThenInclude(m => m.User)
-            .Select(cm => new ChatDto
+            .Select(cm => new
             {
-                Id = cm.Chat!.Id,
-                Type = cm.Chat.Type,
+                cm.Chat!.Id,
+                cm.Chat.Type,
+                cm.UnreadCount,
+                cm.IsPinned,
+                cm.Role,
+                OtherUserId = cm.Chat.Members
+                    .Where(m => m.UserId != userId)
+                    .Select(m => m.UserId)
+                    .FirstOrDefault(),
                 Name = cm.Chat.Members
                     .Where(m => m.UserId != userId)
                     .Select(m => m.User!.Username)
@@ -76,10 +87,6 @@ public class ChatController : ControllerBase
                     .Where(m => m.UserId != userId)
                     .Select(m => m.User!.AvatarUrl)
                     .FirstOrDefault(),
-                UnreadCount = cm.UnreadCount,
-                IsPinned = cm.IsPinned,
-                MyRole = (int)cm.Role,
-                MemberCount = 2,
                 PinnedMessage = cm.Chat.Messages
                     .Where(m => m.IsPinned)
                     .OrderByDescending(m => m.SentAt)
@@ -88,14 +95,25 @@ public class ChatController : ControllerBase
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
-                    .FirstOrDefault(),
-                IsContact = _context.UserContacts
-                    .Any(uc => uc.UserId == userId && uc.ContactId == cm.Chat.Members
-                        .Where(m => m.UserId != userId)
-                        .Select(m => m.UserId)
-                        .FirstOrDefault())
+                    .FirstOrDefault()
             })
             .ToListAsync();
+
+        var dms = dmRows.Select(r => new ChatDto
+        {
+            Id = r.Id,
+            Type = r.Type,
+            Name = r.Name,
+            AvatarUrl = r.AvatarUrl,
+            UnreadCount = r.UnreadCount,
+            IsPinned = r.IsPinned,
+            MyRole = (int)r.Role,
+            MemberCount = 2,
+            PinnedMessage = r.PinnedMessage,
+            LastMessage = r.LastMessage,
+            OtherUserId = r.OtherUserId == Guid.Empty ? null : r.OtherUserId,
+            IsContact = r.OtherUserId != Guid.Empty && contactIds.Contains(r.OtherUserId)
+        });
 
         return Ok(general.Concat(dms));
     }
@@ -342,11 +360,53 @@ public class ChatController : ControllerBase
         }
     }
 
+    private Message AddSystemMessage(Guid chatId, Guid actorUserId, string text)
+    {
+        var msg = new Message
+        {
+            Id = Guid.NewGuid(),
+            ChatId = chatId,
+            UserId = actorUserId,
+            Content = text,
+            Type = MessageType.System,
+            SentAt = DateTime.UtcNow,
+            IsRead = true
+        };
+        _context.Messages.Add(msg);
+        return msg;
+    }
+
+    private async Task BroadcastSystemMessageAsync(Message message, User? actor)
+    {
+        await _hub.Clients.Group(message.ChatId.ToString()).SendAsync("ReceiveMessage", new
+        {
+            id = message.Id,
+            chatId = message.ChatId.ToString(),
+            content = message.Content,
+            attachmentUrl = (string?)null,
+            type = MessageType.System.ToString(),
+            sentAt = message.SentAt,
+            userId = message.UserId,
+            username = actor?.Username ?? "Система",
+            avatarUrl = actor?.AvatarUrl,
+            emojiPrefix = actor?.EmojiPrefix,
+            isRead = true
+        });
+    }
+
+    private static string FormatGroupRole(GroupRole role) => role switch
+    {
+        GroupRole.Admin => "Администратор",
+        GroupRole.Editor => "Редактор",
+        _ => "Участник"
+    };
+
     [HttpPost("group")]
     public async Task<IActionResult> CreateGroup([FromForm] string name, [FromForm] string membersJson, IFormFile? avatar)
     {
         if (string.IsNullOrWhiteSpace(name)) return BadRequest("Укажите название группы");
         var userId = CurrentUserId;
+        var actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
         var avatarUrl = await SaveAvatarAsync(avatar);
 
         var chat = new Chat
@@ -383,6 +443,9 @@ public class ChatController : ControllerBase
                 }
             }
         }
+
+        var actorName = actor?.Username ?? "Пользователь";
+        AddSystemMessage(chat.Id, userId, $"{actorName} создал(а) группу «{chat.Name}»");
 
         await _context.SaveChangesAsync();
         await NotifyUsersChatsUpdated(addedUserIds.Where(id => id != userId));
@@ -435,14 +498,33 @@ public class ChatController : ControllerBase
         var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
         if (me == null || me.Role < GroupRole.Editor) return Forbid();
 
-        if (!string.IsNullOrWhiteSpace(name))
-            chat.Name = name.Trim();
+        var oldName = chat.Name;
+        var nameChanged = !string.IsNullOrWhiteSpace(name) && name.Trim() != oldName;
+        if (nameChanged)
+            chat.Name = name!.Trim();
 
         var newAvatar = await SaveAvatarAsync(avatar);
-        if (newAvatar != null)
+        var avatarChanged = newAvatar != null;
+        if (avatarChanged)
             chat.AvatarUrl = newAvatar;
 
+        User? actor = null;
+        Message? sysMsg = null;
+        if (nameChanged || avatarChanged)
+        {
+            actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            var actorName = actor?.Username ?? "Пользователь";
+            var text = nameChanged && avatarChanged
+                ? $"{actorName} переименовал(а) группу в «{chat.Name}» и обновил(а) фото"
+                : nameChanged
+                    ? $"{actorName} переименовал(а) группу в «{chat.Name}»"
+                    : $"{actorName} обновил(а) фото группы";
+            sysMsg = AddSystemMessage(chatId, userId, text);
+        }
+
         await _context.SaveChangesAsync();
+        if (sysMsg != null)
+            await BroadcastSystemMessageAsync(sysMsg, actor);
         await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId));
         return Ok(new { id = chat.Id, name = chat.Name, avatarUrl = chat.AvatarUrl });
     }
@@ -462,8 +544,8 @@ public class ChatController : ControllerBase
         if (chat.Members.Any(m => m.UserId == req.UserId))
             return BadRequest("Пользователь уже в группе");
 
-        var userExists = await _context.Users.AnyAsync(u => u.Id == req.UserId);
-        if (!userExists) return NotFound("Пользователь не найден");
+        var targetUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == req.UserId);
+        if (targetUser == null) return NotFound("Пользователь не найден");
 
         var role = Enum.IsDefined(typeof(GroupRole), req.Role) ? (GroupRole)req.Role : GroupRole.Member;
         _context.ChatMembers.Add(new ChatMember
@@ -472,7 +554,13 @@ public class ChatController : ControllerBase
             UserId = req.UserId,
             Role = role
         });
+
+        var actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        var actorName = actor?.Username ?? "Администратор";
+        var sysMsg = AddSystemMessage(chatId, userId, $"{actorName} добавил(а) {targetUser.Username} в группу");
+
         await _context.SaveChangesAsync();
+        await BroadcastSystemMessageAsync(sysMsg, actor);
         await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId).Append(req.UserId));
         return Ok();
     }
@@ -493,8 +581,24 @@ public class ChatController : ControllerBase
         if (target == null) return NotFound();
         if (!Enum.IsDefined(typeof(GroupRole), req.Role)) return BadRequest("Некорректная роль");
 
-        target.Role = (GroupRole)req.Role;
+        var newRole = (GroupRole)req.Role;
+        var roleChanged = target.Role != newRole;
+        target.Role = newRole;
+
+        User? actor = null;
+        Message? sysMsg = null;
+        if (roleChanged)
+        {
+            actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            var targetUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId);
+            var actorName = actor?.Username ?? "Администратор";
+            var targetName = targetUser?.Username ?? "участника";
+            sysMsg = AddSystemMessage(chatId, userId, $"{actorName} изменил(а) роль {targetName} на «{FormatGroupRole(newRole)}»");
+        }
+
         await _context.SaveChangesAsync();
+        if (sysMsg != null)
+            await BroadcastSystemMessageAsync(sysMsg, actor);
         await NotifyUsersChatsUpdated(new[] { targetUserId });
         return Ok(new { role = (int)target.Role });
     }
@@ -517,8 +621,18 @@ public class ChatController : ControllerBase
         var target = chat.Members.FirstOrDefault(m => m.UserId == targetUserId);
         if (target == null) return NotFound();
 
+        var actor = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        var targetUser = isSelf ? actor : await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == targetUserId);
+        var actorName = actor?.Username ?? "Пользователь";
+        var targetName = targetUser?.Username ?? "участника";
+        var text = isSelf
+            ? $"{actorName} покинул(а) группу"
+            : $"{actorName} удалил(а) {targetName} из группы";
+        var sysMsg = AddSystemMessage(chatId, userId, text);
+
         _context.ChatMembers.Remove(target);
         await _context.SaveChangesAsync();
+        await BroadcastSystemMessageAsync(sysMsg, actor);
         await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId).Append(targetUserId));
         return Ok();
     }
@@ -754,6 +868,7 @@ public record ChatDto
     public int MemberCount { get; set; }
     public PinnedMessageDto? PinnedMessage { get; set; }
     public string? LastMessage { get; set; }
+    public Guid? OtherUserId { get; set; }
     public bool IsContact { get; set; }
 }
 
