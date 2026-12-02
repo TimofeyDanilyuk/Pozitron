@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import api from '../api';
 import * as signalR from '@microsoft/signalr';
 import { useAuthStore } from './auth';
+import { useToast } from '../composables/useToast';
 
 export interface Reaction {
   emoji: string;
@@ -39,6 +40,8 @@ export interface Chat {
   unreadCount: number;
   isPinned?: boolean;
   myRole?: number;
+  memberCount?: number;
+  pinnedMessage?: { id: string; content: string } | null;
   isContact?: boolean;
 }
 
@@ -159,10 +162,21 @@ export const useChatStore = defineStore('chat', {
         }
       });
 
-      this.connection.on('MessagePinned', ({ chatId, messageId, isPinned }: { chatId: string, messageId: string, isPinned: boolean }) => {
+      this.connection.on('MessagePinned', ({ chatId, messageId, isPinned, latestPinned }: { chatId: string, messageId: string, isPinned: boolean, latestPinned?: { id: string; content: string } | null }) => {
         const key = Object.keys(this.messages).find(k => k.toLowerCase() === chatId.toLowerCase());
         const msg = key ? this.messages[key]?.find(m => m.id.toLowerCase() === messageId.toLowerCase()) : undefined;
         if (msg) msg.isPinned = isPinned;
+        const c = this.chats.find(x => x.id.toLowerCase() === chatId.toLowerCase());
+        if (c && latestPinned !== undefined) {
+          c.pinnedMessage = latestPinned;
+          if (this.activeChat?.id.toLowerCase() === chatId.toLowerCase()) {
+            this.activeChat.pinnedMessage = latestPinned;
+          }
+        }
+      });
+
+      this.connection.on('ChatsUpdated', async () => {
+        await this.loadChats();
       });
 
       this.connection.on('MessageEdited', ({ chatId, messageId, content, editedAt }: { chatId: string, messageId: string, content: string, editedAt: string }) => {
@@ -228,6 +242,10 @@ export const useChatStore = defineStore('chat', {
       try {
         const { data } = await api.get('/chat');
         this.chats = data;
+        if (this.activeChat) {
+          const updated = this.chats.find(c => c.id === this.activeChat!.id);
+          this.activeChat = updated || null;
+        }
         await this._joinAllChats();
       } finally {
         this.loadingChats = false;
@@ -403,7 +421,26 @@ export const useChatStore = defineStore('chat', {
     async togglePinMessage(messageId: string, targetChatId?: string) {
       const chatId = targetChatId || this.activeChat?.id;
       if (!chatId) return;
-      await api.post(`/chat/${chatId}/messages/${messageId}/pin`);
+      const { showToast } = useToast();
+      try {
+        const { data } = await api.post(`/chat/${chatId}/messages/${messageId}/pin`);
+        const key = Object.keys(this.messages).find(k => k.toLowerCase() === chatId.toLowerCase());
+        const msg = key ? this.messages[key]?.find(m => m.id.toLowerCase() === messageId.toLowerCase()) : undefined;
+        if (msg) msg.isPinned = data.isPinned;
+        const c = this.chats.find(x => x.id.toLowerCase() === chatId.toLowerCase());
+        if (c && data.latestPinned !== undefined) {
+          c.pinnedMessage = data.latestPinned;
+          if (this.activeChat?.id.toLowerCase() === chatId.toLowerCase()) {
+            this.activeChat.pinnedMessage = data.latestPinned;
+          }
+        }
+      } catch (e: any) {
+        if (e?.response?.status === 403) {
+          showToast('Закреплять сообщения могут только редактор или админ', 'error');
+        } else {
+          showToast('Не удалось обновить закрепление', 'error');
+        }
+      }
     },
 
     async editMessage(messageId: string, content: string, targetChatId?: string) {
@@ -437,6 +474,36 @@ export const useChatStore = defineStore('chat', {
       const created = this.chats.find(c => c.id === data.id);
       if (created) await this.openChat(created);
       return data;
+    },
+
+    async getGroupDetails(chatId: string) {
+      const { data } = await api.get(`/chat/${chatId}/group`);
+      return data;
+    },
+
+    async updateGroup(chatId: string, name?: string, avatar?: File) {
+      const formData = new FormData();
+      if (name !== undefined) formData.append('name', name);
+      if (avatar) formData.append('avatar', avatar);
+      await api.put(`/chat/${chatId}/group`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      await this.loadChats();
+    },
+
+    async addGroupMember(chatId: string, userId: string, role: number) {
+      await api.post(`/chat/${chatId}/group/members`, { userId, role });
+      await this.loadChats();
+    },
+
+    async updateGroupMemberRole(chatId: string, userId: string, role: number) {
+      await api.put(`/chat/${chatId}/group/members/${userId}`, { role });
+      await this.loadChats();
+    },
+
+    async removeGroupMember(chatId: string, userId: string) {
+      await api.delete(`/chat/${chatId}/group/members/${userId}`);
+      await this.loadChats();
     },
   }
 });

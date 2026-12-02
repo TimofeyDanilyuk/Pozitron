@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Forward, CornerUpLeft } from './icons';
+import { Forward, CornerUpLeft, FileText, ArrowDown } from './icons';
 import AudioPlayer from './AudioPlayer.vue';
 import MediaViewer from './MediaViewer.vue';
 import { useBlobCache } from '../composables/useBlobCache';
@@ -96,6 +96,31 @@ const forwardedData = computed(() => {
       :is-own="isOwn"
       :is-read="msg.isRead ?? false"
     />
+
+    <!-- Файл / Документ -->
+    <a v-else-if="msg.type === 'File' && msg.attachmentUrl"
+       :href="getResolvedUrl(msg.attachmentUrl)"
+       :download="msg.content || 'file'"
+       target="_blank"
+       class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-colors min-w-[200px] max-w-xs"
+       :style="isOwn ? {
+         background: 'var(--own-msg-bg)',
+         borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
+         color: 'var(--text-ink)'
+       } : {
+         background: 'var(--sheet-subtle)',
+         borderColor: 'var(--border-hairline)',
+         color: 'var(--text-ink)'
+       }">
+      <div class="w-9 h-9 rounded-lg bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] flex items-center justify-center shrink-0">
+        <FileText class="w-4 h-4" />
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="text-xs font-semibold truncate">{{ msg.content || 'Документ' }}</p>
+        <p class="text-[10px] text-[var(--text-muted)]">Нажмите, чтобы скачать</p>
+      </div>
+      <ArrowDown class="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+    </a>
 
     <!-- Обычное текстовое сообщение -->
     <div v-else

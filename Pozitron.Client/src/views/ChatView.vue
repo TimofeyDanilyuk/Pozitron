@@ -13,6 +13,7 @@ import MessageBubble from '../components/MessageBubble.vue';
 import AppUpdateModal from '../components/AppUpdateModal.vue';
 import ForwardModal from '../components/ForwardModal.vue';
 import DeleteConfirmModal from '../components/DeleteConfirmModal.vue';
+import GroupInfoModal, { type GroupDetails } from '../components/GroupInfoModal.vue';
 import EmojiPicker from '../components/EmojiPicker.vue';
 import StickerPicker from '../components/StickerPicker.vue';
 import {
@@ -513,15 +514,29 @@ const onPinFromMenu = async () => {
   if (!contextMenu.value) return;
   const msg = contextMenu.value.msg;
   closeContextMenu();
-  await chat.togglePinMessage(msg.id, msg.chatId);
+  const cid = (msg.chatId && msg.chatId !== '00000000-0000-0000-0000-000000000000')
+    ? msg.chatId
+    : chat.activeChat?.id;
+  await chat.togglePinMessage(msg.id, cid);
 };
+const canPinInActiveChat = computed(() =>
+  chat.activeChat?.type !== 2 || (chat.activeChat?.myRole ?? 0) >= 1
+);
+const canPinContextMsg = computed(() => {
+  if (!contextMenu.value) return false;
+  const cid = contextMenu.value.msg.chatId;
+  const targetChat = cid ? chat.chats.find(c => c.id === cid) : chat.activeChat;
+  return targetChat?.type !== 2 || (targetChat?.myRole ?? 0) >= 1;
+});
 const latestPinnedMain = computed(() => {
   const pinned = currentMessages.value.filter(m => m.isPinned);
-  return pinned.length > 0 ? pinned[pinned.length - 1] : null;
+  if (pinned.length > 0) return pinned[pinned.length - 1];
+  return chat.activeChat?.pinnedMessage || null;
 });
 const latestPinnedSplit = computed(() => {
   const pinned = splitMessages.value.filter(m => m.isPinned);
-  return pinned.length > 0 ? pinned[pinned.length - 1] : null;
+  if (pinned.length > 0) return pinned[pinned.length - 1];
+  return splitChatObj.value?.pinnedMessage || null;
 });
 const stickerPackModal = ref<null | { id: string, name: string, coverUrl?: string, stickers: any[], isAdded: boolean, createdBy: string }>(null);
 const stickerPackModalLoading = ref(false);
@@ -577,6 +592,7 @@ const handleCancelRecording = () => {
 interface PendingFile {
   file: File;
   previewUrl: string;
+  isImage: boolean;
   isVideo: boolean;
 }
 const pendingFiles = ref<PendingFile[]>([]);
@@ -594,6 +610,7 @@ const addFilesToQueue = (files: FileList | null, queue: typeof pendingFiles) => 
     queue.value.push({
       file,
       previewUrl: URL.createObjectURL(file),
+      isImage: file.type.startsWith('image/'),
       isVideo: file.type.startsWith('video/')
     });
   }
@@ -630,13 +647,16 @@ const filteredAllUsers = computed(() => {
 });
 
 const parseLastMessage = (text?: string) => {
-  if (!text) return { icon: null as null | 'image' | 'video' | 'voice' | 'sticker', label: 'Нет сообщений' };
+  if (!text) return { icon: null as null | 'image' | 'video' | 'voice' | 'sticker' | 'file', label: 'Нет сообщений' };
   const clean = text.trim();
   if (clean === 'Изображение' || clean === 'Фото') return { icon: 'image' as const, label: clean };
   if (clean === 'Видео') return { icon: 'video' as const, label: clean };
   if (clean === 'Голосовое') return { icon: 'voice' as const, label: clean };
   if (clean === 'Стикер' || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)) {
     return { icon: 'sticker' as const, label: 'Стикер' };
+  }
+  if (/\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|json|zip|rar|7z|xml)$/i.test(clean)) {
+    return { icon: 'file' as const, label: clean };
   }
   return { icon: null, label: text };
 };
@@ -755,7 +775,10 @@ const scrollToBottom = () => nextTick(() => messagesEnd.value?.scrollIntoView({ 
 const scrollToBottomSmooth = () => messagesEnd.value?.scrollIntoView({ behavior: 'smooth' });
 const scrollToMessage = (msgId: string) => {
   const el = document.getElementById(`msg-${msgId}`);
-  if (!el) return;
+  if (!el) {
+    showToast('Сообщение находится выше в истории переписки', 'info');
+    return;
+  }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   el.classList.add('highlight-message');
   setTimeout(() => el.classList.remove('highlight-message'), 1500);
@@ -1033,8 +1056,24 @@ const openPeerDmFromModal = async () => {
   mobileView.value = 'chat';
 };
 
+const groupInfoModal = ref<GroupDetails | null>(null);
+const refreshGroupDetails = async (chatId?: string) => {
+  const id = chatId || groupInfoModal.value?.id;
+  if (!id) return;
+  try {
+    groupInfoModal.value = await chat.getGroupDetails(id);
+  } catch {
+    groupInfoModal.value = null;
+  }
+};
+
 const openPeerProfileFromChat = async (chatObj: any) => {
   if (!chatObj || chatObj.type === 0) return;
+  if (chatObj.type === 2) {
+    if (chat.allUsers.length === 0) await chat.loadAllUsers();
+    await refreshGroupDetails(chatObj.id);
+    return;
+  }
   const msgs = chat.messages[chatObj.id] || [];
   let peerId = msgs.find(m => m.userId !== auth.user?.id)?.userId;
   if (!peerId) {
@@ -1297,6 +1336,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Video v-else-if="parseLastMessage(c.lastMessage).icon === 'video'" class="w-3 h-3 shrink-0" />
               <Mic v-else-if="parseLastMessage(c.lastMessage).icon === 'voice'" class="w-3 h-3 shrink-0" />
               <Sticker v-else-if="parseLastMessage(c.lastMessage).icon === 'sticker'" class="w-3 h-3 shrink-0" />
+              <FileText v-else-if="parseLastMessage(c.lastMessage).icon === 'file'" class="w-3 h-3 shrink-0" />
               <span class="truncate">{{ parseLastMessage(c.lastMessage).label }}</span>
             </p>
           </div>
@@ -1396,6 +1436,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
                 <Video v-else-if="parseLastMessage(c.lastMessage).icon === 'video'" class="w-3 h-3 shrink-0" />
                 <Mic v-else-if="parseLastMessage(c.lastMessage).icon === 'voice'" class="w-3 h-3 shrink-0" />
                 <Sticker v-else-if="parseLastMessage(c.lastMessage).icon === 'sticker'" class="w-3 h-3 shrink-0" />
+                <FileText v-else-if="parseLastMessage(c.lastMessage).icon === 'file'" class="w-3 h-3 shrink-0" />
                 <span class="truncate">{{ parseLastMessage(c.lastMessage).label }}</span>
               </p>
             </div>
@@ -1425,6 +1466,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
                 <Video v-else-if="parseLastMessage(c.lastMessage).icon === 'video'" class="w-3 h-3 shrink-0" />
                 <Mic v-else-if="parseLastMessage(c.lastMessage).icon === 'voice'" class="w-3 h-3 shrink-0" />
                 <Sticker v-else-if="parseLastMessage(c.lastMessage).icon === 'sticker'" class="w-3 h-3 shrink-0" />
+                <FileText v-else-if="parseLastMessage(c.lastMessage).icon === 'file'" class="w-3 h-3 shrink-0" />
                 <span class="truncate">{{ parseLastMessage(c.lastMessage).label }}</span>
               </p>
             </div>
@@ -1437,14 +1479,81 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
       </div>
     </div>
 
-    <!-- ОСНОВНАЯ ОБЛАСТЬ (С ПОДДЕРЖКОЙ SPLIT VIEW) -->
+    <!-- ОСНОВНАЯ ОБЛАСТЬ (С ПОДДЕРЖКОЙ SPLIT VIEW И МОБИЛЬНОГО СПИСКА) -->
     <div :class="['flex-1 flex min-w-0 min-h-0 gap-2.5 w-full relative z-10', splitDirection === 'horizontal' ? 'flex-col md:flex-row' : 'flex-col']">
-    <main class="flex-1 flex flex-col surface-sheet rounded-xl relative overflow-hidden min-w-0 min-h-0">
 
-      <header class="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between z-10 shrink-0">
-        <div class="flex items-center gap-2.5 min-w-0">
+    <!-- Полноэкранный список чатов для мобильных устройств -->
+    <section v-if="!chat.activeChat || mobileView === 'list'"
+             class="md:hidden flex-1 flex flex-col surface-sheet rounded-xl overflow-hidden min-h-0">
+      <div class="p-3 border-b border-[var(--border-hairline)] flex items-center gap-2">
+        <input v-model="searchQuery" @input="onSearch" type="text" placeholder="Поиск диалогов и людей..."
+               class="flex-1 surface-subtle border border-[var(--border-hairline)] rounded-lg px-3 py-2 text-xs outline-none focus:border-[var(--chat-accent)] select-text">
+        <button @click="openCreateGroup" title="Создать группу"
+                class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] text-xs font-medium shrink-0">
+          <Users class="w-3.5 h-3.5" />
+          <span>Группа</span>
+        </button>
+      </div>
+      <div v-if="isSearchOpen" class="p-2 border-b border-[var(--border-hairline)] bg-[var(--sheet-subtle)] max-h-48 overflow-y-auto thin-scroll">
+        <div v-for="user in chat.users" :key="user.id" @click="startDm(user.id)"
+             class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[var(--sheet-hover)] cursor-pointer">
+          <div :class="['w-2 h-2 rounded-full shrink-0', isOnline(user.id) ? 'bg-[var(--status-online)]' : 'bg-[var(--text-muted)]']"></div>
+          <span class="text-sm">{{ user.emojiPrefix || '' }} {{ user.username }}</span>
+        </div>
+        <div v-if="chat.users.length === 0" class="py-2 text-xs text-[var(--text-muted)] text-center">Не найдено</div>
+      </div>
+      <div class="flex-1 overflow-y-auto thin-scroll p-2 space-y-1">
+        <template v-if="chat.loadingChats && orderedChats.length === 0">
+          <div v-for="i in 6" :key="i" class="flex items-center gap-3 p-2.5 rounded-lg animate-pulse">
+            <div class="w-10 h-10 rounded-lg bg-[var(--sheet-subtle)] shrink-0"></div>
+            <div class="flex-1 space-y-2">
+              <div class="h-3.5 w-28 rounded bg-[var(--sheet-subtle)]"></div>
+              <div class="h-3 w-40 rounded bg-[var(--sheet-subtle)]"></div>
+            </div>
+          </div>
+        </template>
+        <div v-else v-for="c in orderedChats" :key="c.id" @click="openChat(c)"
+             class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer hover:bg-[var(--sheet-subtle)] transition-colors">
+          <div class="relative shrink-0">
+            <img v-if="c.avatarUrl" :src="c.avatarUrl" class="w-10 h-10 rounded-lg object-cover">
+            <div v-else class="w-10 h-10 rounded-lg bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] flex items-center justify-center text-sm font-bold">
+              <Globe v-if="c.type === 0 && !c.isContact" class="w-4 h-4" />
+              <Users v-else-if="c.type === 2" class="w-4 h-4" />
+              <span v-else>{{ c.name?.[0]?.toUpperCase() || '?' }}</span>
+            </div>
+            <span v-if="c.unreadCount > 0" class="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-[var(--chat-accent)] text-white text-[10px] font-bold rounded flex items-center justify-center">
+              {{ c.unreadCount > 9 ? '9+' : c.unreadCount }}
+            </span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <Pin v-if="isChatPinned(c.id)" class="w-3 h-3 text-[var(--chat-accent)] shrink-0" />
+              <p class="text-sm font-semibold truncate">{{ c.name || 'Чат' }}</p>
+              <BellOff v-if="isChatMuted(c.id)" class="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+            </div>
+            <p class="text-xs text-[var(--text-muted)] truncate flex items-center gap-1 mt-0.5">
+              <ImageIcon v-if="parseLastMessage(c.lastMessage).icon === 'image'" class="w-3 h-3 shrink-0" />
+              <Video v-else-if="parseLastMessage(c.lastMessage).icon === 'video'" class="w-3 h-3 shrink-0" />
+              <Mic v-else-if="parseLastMessage(c.lastMessage).icon === 'voice'" class="w-3 h-3 shrink-0" />
+              <Sticker v-else-if="parseLastMessage(c.lastMessage).icon === 'sticker'" class="w-3 h-3 shrink-0" />
+              <FileText v-else-if="parseLastMessage(c.lastMessage).icon === 'file'" class="w-3 h-3 shrink-0" />
+              <span class="truncate">{{ parseLastMessage(c.lastMessage).label }}</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <main :class="['flex-1 flex-col surface-sheet rounded-xl relative overflow-hidden min-w-0 min-h-0', (!chat.activeChat || mobileView === 'list') ? 'hidden md:flex' : 'flex']">
+
+      <header class="px-3 sm:px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 z-10 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button v-if="chat.activeChat" @click="mobileView = 'list'" title="К списку чатов"
+                  class="md:hidden w-8 h-8 rounded-lg hover:bg-[var(--sheet-hover)] flex items-center justify-center text-[var(--text-secondary)] shrink-0">
+            <ChevronLeft class="w-5 h-5" />
+          </button>
           <div v-if="chat.activeChat" @click="openPeerProfileFromChat(chat.activeChat)"
-               :class="['flex items-center gap-2.5 min-w-0', chat.activeChat.type === 1 ? 'cursor-pointer hover:opacity-85 transition-opacity' : '']">
+               :class="['flex items-center gap-2.5 min-w-0', (chat.activeChat.type === 1 || chat.activeChat.type === 2) ? 'cursor-pointer hover:opacity-85 transition-opacity' : '']">
             <img v-if="chat.activeChat.avatarUrl" :src="chat.activeChat.avatarUrl" class="w-9 h-9 rounded-lg object-cover shrink-0">
             <div v-else class="w-9 h-9 rounded-lg bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] flex items-center justify-center text-sm font-bold shrink-0">
               <Globe v-if="chat.activeChat.type === 0 && !chat.activeChat.isContact" class="w-4 h-4" />
@@ -1460,7 +1569,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
                 общий канал
               </div>
               <div v-else-if="chat.activeChat.type === 2" class="text-[11px] text-[var(--text-muted)]">
-                групповой чат
+                {{ chat.activeChat.memberCount ? `${chat.activeChat.memberCount} участн.` : 'групповой чат' }}
               </div>
               <div v-else class="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                 <span :class="['w-1.5 h-1.5 rounded-full', isActiveChatOnline ? 'bg-[var(--status-online)]' : 'bg-[var(--text-muted)]']"></span>
@@ -1472,19 +1581,19 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
             <span class="font-semibold text-xs">Выберите чат</span>
           </div>
         </div>
-        <div v-if="chat.activeChat" class="flex items-center gap-1.5">
+        <div v-if="chat.activeChat" class="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button @click="toggleChatSearch" title="Поиск по сообщениям"
                   :class="['w-8 h-8 rounded-lg flex items-center justify-center transition-colors',
                     isChatSearchOpen ? 'bg-[var(--chat-accent)]/20 text-[var(--chat-accent)]' : 'hover:bg-[var(--sheet-hover)] text-[var(--text-muted)] hover:text-[var(--text-ink)]']">
             <Search class="w-4 h-4" />
           </button>
-          <button @click="openAttachmentsModal(chat.activeChat.id, chat.activeChat.name || 'Чат', 'media')" title="Медиа" class="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] text-xs text-[var(--text-secondary)] transition-colors">
+          <button @click="openAttachmentsModal(chat.activeChat.id, chat.activeChat.name || 'Чат', 'media')" title="Медиа" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] text-xs text-[var(--text-secondary)] transition-colors">
             <ImageIcon class="w-3.5 h-3.5" />
-            <span>Медиа</span>
+            <span class="hidden sm:inline">Медиа</span>
           </button>
-          <button @click="openAttachmentsModal(chat.activeChat.id, chat.activeChat.name || 'Чат', 'files')" title="Файлы" class="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] text-xs text-[var(--text-secondary)] transition-colors">
+          <button @click="openAttachmentsModal(chat.activeChat.id, chat.activeChat.name || 'Чат', 'files')" title="Файлы" class="flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] text-xs text-[var(--text-secondary)] transition-colors">
             <FileText class="w-3.5 h-3.5" />
-            <span>Файлы</span>
+            <span class="hidden sm:inline">Файлы</span>
           </button>
           <button @click="toggleChatMute(chat.activeChat.id)" :title="isChatMuted(chat.activeChat.id) ? 'Включить уведомления' : 'Отключить уведомления'"
                   :class="['w-8 h-8 rounded-lg flex items-center justify-center transition-colors',
@@ -1493,7 +1602,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
             <Bell v-else class="w-4 h-4" />
           </button>
           <button @click="chat.activeChat = null; mobileView = 'list'" title="Закрыть чат"
-            class="w-8 h-8 rounded-lg hover:bg-[var(--sheet-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-ink)] transition-colors">
+            class="hidden md:flex w-8 h-8 rounded-lg hover:bg-[var(--sheet-hover)] items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-ink)] transition-colors">
             <X class="w-4 h-4" />
           </button>
         </div>
@@ -1529,7 +1638,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           <p class="text-[11px] font-semibold text-[var(--chat-accent)] leading-tight">Закреплённое сообщение</p>
           <p class="text-xs text-[var(--text-secondary)] truncate leading-tight">{{ latestPinnedMain.content || 'Вложение' }}</p>
         </div>
-        <button @click.stop="chat.togglePinMessage(latestPinnedMain.id, chat.activeChat?.id)" title="Открепить"
+        <button v-if="canPinInActiveChat" @click.stop="chat.togglePinMessage(latestPinnedMain.id, chat.activeChat?.id)" title="Открепить"
                 class="w-6 h-6 rounded-lg hover:bg-[var(--sheet-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-ink)] shrink-0">
           <X class="w-3.5 h-3.5" />
         </button>
@@ -1795,10 +1904,14 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           <!-- Превью выбранных файлов (до 10) -->
           <div v-if="pendingFiles.length > 0" class="mb-2 flex items-center gap-2 overflow-x-auto thin-scroll pb-1">
             <div v-for="(item, idx) in pendingFiles" :key="item.previewUrl"
-                 class="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-[var(--border-hairline)] bg-black/10">
-              <img v-if="!item.isVideo" :src="item.previewUrl" class="w-full h-full object-cover">
-              <div v-else class="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
+                 class="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-[var(--border-hairline)] bg-[var(--sheet-subtle)]">
+              <img v-if="item.isImage" :src="item.previewUrl" class="w-full h-full object-cover">
+              <div v-else-if="item.isVideo" class="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
                 <Video class="w-6 h-6" />
+              </div>
+              <div v-else class="w-full h-full flex flex-col items-center justify-center gap-0.5 px-1 text-[var(--text-secondary)]">
+                <FileText class="w-5 h-5 text-[var(--chat-accent)]" />
+                <span class="text-[9px] truncate w-full text-center">{{ item.file.name }}</span>
               </div>
               <button v-if="!uploadingAttachment" @click="removePendingFile(idx, pendingFiles)"
                       class="absolute top-1 right-1 w-5 h-5 rounded-md bg-black/65 text-white flex items-center justify-center hover:bg-red-500 transition-colors">
@@ -1839,7 +1952,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               </div>
               <Paperclip v-else class="w-5 h-5 text-[var(--chat-accent)]" />
             </button>
-            <input id="attachmentInput" type="file" multiple class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" @change="onAttachmentSelected">
+            <input id="attachmentInput" type="file" multiple class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,.zip,.rar,.7z,.xml" @change="onAttachmentSelected">
 
             <button @click.stop="handleToggleStickerPicker" :disabled="!chat.activeChat"
                     :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5',
@@ -1998,10 +2111,14 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
           <!-- Превью выбранных файлов (до 10) во втором чате -->
           <div v-if="splitPendingFiles.length > 0" class="mb-2 flex items-center gap-2 overflow-x-auto thin-scroll pb-1">
             <div v-for="(item, idx) in splitPendingFiles" :key="item.previewUrl"
-                 class="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 border border-[var(--border-hairline)] bg-black/10">
-              <img v-if="!item.isVideo" :src="item.previewUrl" class="w-full h-full object-cover">
-              <div v-else class="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
+                 class="relative w-14 h-14 rounded-lg overflow-hidden shrink-0 border border-[var(--border-hairline)] bg-[var(--sheet-subtle)]">
+              <img v-if="item.isImage" :src="item.previewUrl" class="w-full h-full object-cover">
+              <div v-else-if="item.isVideo" class="w-full h-full flex items-center justify-center text-[var(--text-muted)]">
                 <Video class="w-5 h-5" />
+              </div>
+              <div v-else class="w-full h-full flex flex-col items-center justify-center gap-0.5 px-1 text-[var(--text-secondary)]">
+                <FileText class="w-4 h-4 text-[var(--chat-accent)]" />
+                <span class="text-[8px] truncate w-full text-center">{{ item.file.name }}</span>
               </div>
               <button v-if="!uploadingSplitAttachment" @click="removePendingFile(idx, splitPendingFiles)"
                       class="absolute top-1 right-1 w-4 h-4 rounded bg-black/65 text-white flex items-center justify-center hover:bg-red-500 transition-colors">
@@ -2042,7 +2159,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               </div>
               <Paperclip v-else class="w-5 h-5 text-[var(--chat-accent)]" />
             </button>
-            <input id="splitAttachmentInput" type="file" multiple class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" @change="onSplitAttachmentSelected">
+            <input id="splitAttachmentInput" type="file" multiple class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,.zip,.rar,.7z,.xml" @change="onSplitAttachmentSelected">
 
             <button @click.stop="handleToggleSplitStickerPicker"
                     :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5',
@@ -2292,7 +2409,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Pencil class="w-4 h-4 shrink-0" />
               Изменить
             </button>
-            <button @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-ink)] hover:bg-[var(--sheet-hover)] transition-colors border-t border-[var(--border-hairline)]">
+            <button v-if="canPinContextMsg" @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-ink)] hover:bg-[var(--sheet-hover)] transition-colors border-t border-[var(--border-hairline)]">
               <Pin class="w-4 h-4 shrink-0" />
               {{ contextMenu.msg.isPinned ? 'Открепить' : 'Закрепить' }}
             </button>
@@ -2334,7 +2451,7 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
               <Pencil class="w-4 h-4 shrink-0" />
               Изменить
             </button>
-            <button @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-ink)] hover:bg-[var(--sheet-hover)] transition-colors border-t border-[var(--border-hairline)]">
+            <button v-if="canPinContextMsg" @click="onPinFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-ink)] hover:bg-[var(--sheet-hover)] transition-colors border-t border-[var(--border-hairline)]">
               <Pin class="w-4 h-4 shrink-0" />
               {{ contextMenu.msg.isPinned ? 'Открепить' : 'Закрепить' }}
             </button>
@@ -2599,6 +2716,15 @@ const currentAvatar = computed(() => auth.user?.avatarUrl || '');
       :modal="appUpdateModal"
       :is-updating="isUpdatingApp"
       @apply="applyAppUpdate"
+    />
+
+    <!-- МОДАЛКА УПРАВЛЕНИЯ ГРУППОЙ -->
+    <GroupInfoModal
+      :group="groupInfoModal"
+      :online-users="chat.onlineUsers"
+      @close="groupInfoModal = null"
+      @updated="refreshGroupDetails()"
+      @left-group="groupInfoModal = null; mobileView = 'list'"
     />
 
   </div>
