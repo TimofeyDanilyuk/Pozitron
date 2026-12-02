@@ -3,6 +3,14 @@ import api from '../api';
 
 const blobCache = new Map<string, string>();
 const resolvedUrls = ref<Record<string, string>>({});
+let mediaCachePromise: Promise<Cache> | null = null;
+
+function getMediaCache(): Promise<Cache> {
+  if (!mediaCachePromise) {
+    mediaCachePromise = caches.open('pozitron-media-v1');
+  }
+  return mediaCachePromise;
+}
 
 export function useBlobCache() {
   const fetchFileAsBlob = async (url: string): Promise<string> => {
@@ -11,7 +19,7 @@ export function useBlobCache() {
       const path = new URL(url).pathname.replace('/api', '');
       const cacheKey = new Request(url);
       if ('caches' in window) {
-        const cache = await caches.open('pozitron-media-v1');
+        const cache = await getMediaCache();
         const cached = await cache.match(cacheKey);
         if (cached) {
           const blob = await cached.blob();

@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Forward, CornerUpLeft, FileText, ArrowDown } from './icons';
 import AudioPlayer from './AudioPlayer.vue';
 import MediaViewer from './MediaViewer.vue';
+import FormattedText from './FormattedText.vue';
 import { useBlobCache } from '../composables/useBlobCache';
 import type { Message } from '../store/chat';
 
@@ -102,7 +103,7 @@ const forwardedData = computed(() => {
        :href="getResolvedUrl(msg.attachmentUrl)"
        :download="msg.content || 'file'"
        target="_blank"
-       class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-colors min-w-[200px] max-w-xs"
+       class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border transition-colors min-w-50 max-w-xs"
        :style="isOwn ? {
          background: 'var(--own-msg-bg)',
          borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
@@ -112,19 +113,19 @@ const forwardedData = computed(() => {
          borderColor: 'var(--border-hairline)',
          color: 'var(--text-ink)'
        }">
-      <div class="w-9 h-9 rounded-lg bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] flex items-center justify-center shrink-0">
+      <div class="w-9 h-9 rounded-lg bg-(--chat-accent)/15 text-(--chat-accent) flex items-center justify-center shrink-0">
         <FileText class="w-4 h-4" />
       </div>
       <div class="min-w-0 flex-1">
         <p class="text-xs font-semibold truncate">{{ msg.content || 'Документ' }}</p>
-        <p class="text-[10px] text-[var(--text-muted)]">Нажмите, чтобы скачать</p>
+        <p class="text-[10px] text-(--text-muted)">Нажмите, чтобы скачать</p>
       </div>
-      <ArrowDown class="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+      <ArrowDown class="w-4 h-4 text-(--text-muted) shrink-0" />
     </a>
 
     <!-- Обычное текстовое сообщение -->
     <div v-else
-      class="px-3.5 py-2 rounded-xl text-[13.5px] break-words leading-relaxed transition-colors border"
+      class="px-3.5 py-2 rounded-xl text-[13.5px] wrap-break-word leading-relaxed transition-colors border"
       :style="isOwn ? {
         background: 'var(--own-msg-bg)',
         borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
@@ -139,8 +140,8 @@ const forwardedData = computed(() => {
           <Forward class="w-3.5 h-3.5 shrink-0" />
           <span>Переслано от {{ forwardedData.author }}</span>
         </div>
-        <div class="px-2.5 py-1.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/[0.05] dark:border-white/[0.06] flex items-end justify-between gap-2">
-          <span>{{ forwardedData.body }}</span>
+        <div class="px-2.5 py-1.5 rounded-xl bg-black/4 dark:bg-white/5 border border-black/5 dark:border-white/6 flex items-end justify-between gap-2">
+          <div class="min-w-0"><FormattedText :text="forwardedData.body" /></div>
           <span v-if="isOwn" class="inline-flex items-center shrink-0 opacity-90" style="color: var(--chat-accent)">
             <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-current stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -148,7 +149,7 @@ const forwardedData = computed(() => {
         </div>
       </template>
       <template v-else>
-        <span>{{ msg.content }}</span>
+        <FormattedText :text="msg.content || ''" />
         <span v-if="msg.editedAt" class="text-[10px] opacity-55 ml-1.5">изм.</span>
         <!-- Индикатор прочтения для своих сообщений -->
         <span v-if="isOwn" class="inline-flex items-center ml-2.5 translate-y-0.5 opacity-90" style="color: var(--chat-accent)">

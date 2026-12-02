@@ -289,3 +289,20 @@ export const CheckCircle2 = makeIcon('IconCheckCircle', [
 export const Loader2 = makeIcon('IconLoader', [
   ['path', { d: 'M12 3a9 9 0 1 0 9 9' }]
 ]);
+
+export const Lock = makeIcon('IconLock', [
+  ['rect', { x: 4, y: 11, width: 16, height: 10 }],
+  ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }]
+]);
+
+export const Volume2 = makeIcon('IconVolume2', [
+  ['path', { d: 'M11 5L6 9H3v6h3l5 4V5z' }],
+  ['path', { d: 'M15.5 8.5a5 5 0 0 1 0 7' }],
+  ['path', { d: 'M18.5 5.5a9 9 0 0 1 0 13' }]
+]);
+
+export const VolumeX = makeIcon('IconVolumeX', [
+  ['path', { d: 'M11 5L6 9H3v6h3l5 4V5z' }],
+  ['path', { d: 'M16 9l5 6' }],
+  ['path', { d: 'M21 9l-5 6' }]
+]);

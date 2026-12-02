@@ -3,6 +3,7 @@ import api from '../api';
 import * as signalR from '@microsoft/signalr';
 import { useAuthStore } from './auth';
 import { useToast } from '../composables/useToast';
+import { playMessageSound } from '../composables/useSound';
 
 export interface Reaction {
   emoji: string;
@@ -42,6 +43,7 @@ export interface Chat {
   myRole?: number;
   memberCount?: number;
   pinnedMessage?: { id: string; content: string } | null;
+  otherUserId?: string | null;
   isContact?: boolean;
 }
 
@@ -75,6 +77,7 @@ export const useChatStore = defineStore('chat', {
     loadingMore: false,
     loadingChats: false,
     loadingMessages: {} as Record<string, boolean>,
+    unreadAnchorByChat: {} as Record<string, string | null>,
   }),
 
   getters: {
@@ -100,9 +103,23 @@ export const useChatStore = defineStore('chat', {
         if (!already) {
           if (!msg.reactions) msg.reactions = [];
           this.messages[msg.chatId]!.push(msg);
+
+          const myId = (auth.user?.id || '').toLowerCase();
+          if (msg.type !== 'System' && msg.userId.toLowerCase() !== myId) {
+            let isMuted = false;
+            try {
+              const list = JSON.parse(localStorage.getItem('mutedChats') || '[]');
+              isMuted = Array.isArray(list) && list.includes(msg.chatId);
+            } catch {
+              isMuted = false;
+            }
+            if (!isMuted) {
+              playMessageSound();
+            }
+          }
         }
         const chat = this.chats.find(c => c.id === msg.chatId);
-        if (chat) chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.content;
+        if (chat) chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.type === 'File' ? (msg.content || 'Файл') : msg.content;
       });
 
       this.connection.on('OnlineUsers', (userIds: string[]) => {
@@ -254,10 +271,15 @@ export const useChatStore = defineStore('chat', {
 
     async openChat(chat: Chat) {
       if (this.activeChat?.id === chat.id) return;
+      const prevUnread = chat.unreadCount || 0;
       this.activeChat = chat;
       chat.unreadCount = 0;
       this.replyingTo = null;
-      await this.connection?.invoke('JoinChat', chat.id);
+
+      if (this.connection?.state === signalR.HubConnectionState.Connected) {
+        this.connection.invoke('JoinChat', chat.id).catch(() => {});
+      }
+
       if (!this.messages[chat.id]) {
         this.loadingMessages[chat.id] = true;
         try {
@@ -268,7 +290,34 @@ export const useChatStore = defineStore('chat', {
           this.loadingMessages[chat.id] = false;
         }
       }
-      await api.post(`/chat/${chat.id}/read`).catch(() => {});
+
+      const msgs = this.messages[chat.id] || [];
+      const myId = (useAuthStore().user?.id || '').toLowerCase();
+      if (prevUnread > 0 && msgs.length > 0) {
+        const firstUnread = msgs.find(
+          m => !m.isRead && m.type !== 'System' && m.userId.toLowerCase() !== myId
+        );
+        if (firstUnread) {
+          this.unreadAnchorByChat[chat.id] = firstUnread.id;
+        } else {
+          const others = msgs.filter(m => m.type !== 'System' && m.userId.toLowerCase() !== myId);
+          const fallback = others[Math.max(0, others.length - prevUnread)];
+          this.unreadAnchorByChat[chat.id] = fallback?.id || null;
+        }
+      } else {
+        this.unreadAnchorByChat[chat.id] = null;
+      }
+
+      const hasUnreadOnServer = prevUnread > 0 || msgs.some(
+        m => !m.isRead && m.type !== 'System' && m.userId.toLowerCase() !== myId
+      );
+      if (hasUnreadOnServer) {
+        api.post(`/chat/${chat.id}/read`).then(() => {
+          msgs.forEach(m => {
+            if (m.userId.toLowerCase() !== myId) m.isRead = true;
+          });
+        }).catch(() => {});
+      }
     },
 
     async loadChatMessages(chatId: string) {
@@ -299,6 +348,7 @@ export const useChatStore = defineStore('chat', {
     async sendMessage(content: string, targetChatId?: string) {
       const chatId = targetChatId || this.activeChat?.id;
       if (!chatId || !content.trim()) return;
+      this.unreadAnchorByChat[chatId] = null;
       const replyId = this.replyingTo?.id ?? null;
       await this.connection?.invoke('SendMessage', chatId, content, replyId);
       this.replyingTo = null;

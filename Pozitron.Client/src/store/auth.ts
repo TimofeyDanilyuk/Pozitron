@@ -73,11 +73,15 @@ export const useAuthStore = defineStore('auth', {
     },
 
     async changeUsername(username: string) {
-    const { data } = await api.patch('/user/username', { username });
-    if (this.user) {
-        this.user.username = data.username;
-        localStorage.setItem('user', JSON.stringify(this.user));
+        const { data } = await api.patch('/user/username', { username });
+        if (this.user) {
+            this.user.username = data.username;
+            localStorage.setItem('user', JSON.stringify(this.user));
+        }
+    },
+
+    async changePassword(currentPassword: string, newPassword: string) {
+        await api.post('/auth/change-password', { currentPassword, newPassword });
     }
-}
   }
 });

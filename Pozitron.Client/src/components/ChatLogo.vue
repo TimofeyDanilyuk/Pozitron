@@ -5,18 +5,35 @@
       y="2"
       width="44"
       height="44"
-      rx="10"
+      rx="12"
       fill="currentColor"
       fill-opacity="0.1"
       stroke="currentColor"
-      stroke-opacity="0.28"
+      stroke-opacity="0.22"
       stroke-width="1.5"
     />
-    <path
-      d="M16 34V14h10.5c3.6 0 6.5 2.7 6.5 6.3 0 3.6-2.9 6.2-6.5 6.2H20.5V34H16z"
-      fill="currentColor"
+    <ellipse
+      cx="24"
+      cy="24"
+      rx="14"
+      ry="6.5"
+      transform="rotate(-40 24 24)"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
     />
-    <rect x="20.5" y="18.2" width="5.5" height="4.1" rx="1.5" fill="var(--sheet-bg)" />
-    <rect x="29" y="29" width="6" height="6" rx="1.5" fill="currentColor" />
+    <ellipse
+      cx="24"
+      cy="24"
+      rx="14"
+      ry="6.5"
+      transform="rotate(40 24 24)"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-opacity="0.5"
+    />
+    <circle cx="24" cy="24" r="3.5" fill="currentColor" />
+    <circle cx="34.5" cy="15.5" r="2" fill="currentColor" />
   </svg>
 </template>
