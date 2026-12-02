@@ -44,5 +44,6 @@ public enum MessageType
     Gif,
     Voice,
     Emoji,
-    Sticker
+    Sticker,
+    File
 }

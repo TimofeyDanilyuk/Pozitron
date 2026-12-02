@@ -46,6 +46,12 @@ public class ChatController : ControllerBase
                 UnreadCount = cm.UnreadCount,
                 IsPinned = cm.IsPinned,
                 MyRole = (int)cm.Role,
+                MemberCount = cm.Chat.Members.Count,
+                PinnedMessage = cm.Chat.Messages
+                    .Where(m => m.IsPinned)
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => new PinnedMessageDto { Id = m.Id, Content = m.Content ?? "Вложение" })
+                    .FirstOrDefault(),
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
@@ -73,6 +79,12 @@ public class ChatController : ControllerBase
                 UnreadCount = cm.UnreadCount,
                 IsPinned = cm.IsPinned,
                 MyRole = (int)cm.Role,
+                MemberCount = 2,
+                PinnedMessage = cm.Chat.Messages
+                    .Where(m => m.IsPinned)
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => new PinnedMessageDto { Id = m.Id, Content = m.Content ?? "Вложение" })
+                    .FirstOrDefault(),
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
@@ -102,6 +114,7 @@ public class ChatController : ControllerBase
             .Select(m => new MessageDto
             {
                 Id = m.Id,
+                ChatId = m.ChatId,
                 Content = m.Content,
                 AttachmentUrl = m.AttachmentUrl,
                 Type = m.Type.ToString(),
@@ -303,26 +316,38 @@ public class ChatController : ControllerBase
         return Ok();
     }
 
+    private async Task<string?> SaveAvatarAsync(IFormFile? avatar)
+    {
+        if (avatar == null || avatar.Length == 0) return null;
+        var rootPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
+            ?? Path.Combine(_environment.WebRootPath ?? Directory.GetCurrentDirectory(), "uploads");
+        var folderPath = Path.Combine(rootPath, "avatars");
+        if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
+        var ext = Path.GetExtension(avatar.FileName).ToLower();
+        if (string.IsNullOrEmpty(ext)) ext = ".jpg";
+        var fileName = $"{Guid.NewGuid()}{ext}";
+        using (var stream = new FileStream(Path.Combine(folderPath, fileName), FileMode.Create))
+            await avatar.CopyToAsync(stream);
+        return $"/uploads/avatars/{fileName}";
+    }
+
+    private async Task NotifyUsersChatsUpdated(IEnumerable<Guid> userIds)
+    {
+        foreach (var uid in userIds.Distinct())
+        {
+            if (ChatHub.OnlineUsers.TryGetValue(uid.ToString(), out var connId))
+            {
+                await _hub.Clients.Client(connId).SendAsync("ChatsUpdated");
+            }
+        }
+    }
+
     [HttpPost("group")]
     public async Task<IActionResult> CreateGroup([FromForm] string name, [FromForm] string membersJson, IFormFile? avatar)
     {
         if (string.IsNullOrWhiteSpace(name)) return BadRequest("Укажите название группы");
         var userId = CurrentUserId;
-
-        string? avatarUrl = null;
-        if (avatar != null && avatar.Length > 0)
-        {
-            var rootPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
-                ?? Path.Combine(_environment.WebRootPath ?? Directory.GetCurrentDirectory(), "uploads");
-            var folderPath = Path.Combine(rootPath, "avatars");
-            if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
-            var ext = Path.GetExtension(avatar.FileName).ToLower();
-            if (string.IsNullOrEmpty(ext)) ext = ".jpg";
-            var fileName = $"{Guid.NewGuid()}{ext}";
-            using (var stream = new FileStream(Path.Combine(folderPath, fileName), FileMode.Create))
-                await avatar.CopyToAsync(stream);
-            avatarUrl = $"/uploads/avatars/{fileName}";
-        }
+        var avatarUrl = await SaveAvatarAsync(avatar);
 
         var chat = new Chat
         {
@@ -340,6 +365,7 @@ public class ChatController : ControllerBase
             Role = GroupRole.Admin
         });
 
+        var addedUserIds = new List<Guid> { userId };
         if (!string.IsNullOrWhiteSpace(membersJson))
         {
             var parsed = System.Text.Json.JsonSerializer.Deserialize<List<GroupMemberDto>>(membersJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -353,12 +379,148 @@ public class ChatController : ControllerBase
                         UserId = m.UserId,
                         Role = Enum.IsDefined(typeof(GroupRole), m.Role) ? (GroupRole)m.Role : GroupRole.Member
                     });
+                    addedUserIds.Add(m.UserId);
                 }
             }
         }
 
         await _context.SaveChangesAsync();
-        return Ok(new { id = chat.Id, name = chat.Name, avatarUrl = chat.AvatarUrl, type = chat.Type });
+        await NotifyUsersChatsUpdated(addedUserIds.Where(id => id != userId));
+        return Ok(new { id = chat.Id, name = chat.Name, avatarUrl = chat.AvatarUrl, type = chat.Type, myRole = (int)GroupRole.Admin });
+    }
+
+    [HttpGet("{chatId}/group")]
+    public async Task<IActionResult> GetGroupDetails(Guid chatId)
+    {
+        var userId = CurrentUserId;
+        var chat = await _context.Chats
+            .AsNoTracking()
+            .Include(c => c.Members)
+                .ThenInclude(cm => cm.User)
+            .FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+
+        if (chat == null) return NotFound();
+        var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null) return Forbid();
+
+        return Ok(new
+        {
+            id = chat.Id,
+            name = chat.Name,
+            avatarUrl = chat.AvatarUrl,
+            myRole = (int)me.Role,
+            members = chat.Members
+                .OrderByDescending(m => m.Role)
+                .ThenBy(m => m.User!.Username)
+                .Select(m => new
+                {
+                    userId = m.UserId,
+                    username = m.User!.Username,
+                    avatarUrl = m.User.AvatarUrl,
+                    emojiPrefix = m.User.EmojiPrefix,
+                    role = (int)m.Role
+                })
+        });
+    }
+
+    [HttpPut("{chatId}/group")]
+    public async Task<IActionResult> UpdateGroup(Guid chatId, [FromForm] string? name, IFormFile? avatar)
+    {
+        var userId = CurrentUserId;
+        var chat = await _context.Chats
+            .Include(c => c.Members)
+            .FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+
+        if (chat == null) return NotFound();
+        var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null || me.Role < GroupRole.Editor) return Forbid();
+
+        if (!string.IsNullOrWhiteSpace(name))
+            chat.Name = name.Trim();
+
+        var newAvatar = await SaveAvatarAsync(avatar);
+        if (newAvatar != null)
+            chat.AvatarUrl = newAvatar;
+
+        await _context.SaveChangesAsync();
+        await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId));
+        return Ok(new { id = chat.Id, name = chat.Name, avatarUrl = chat.AvatarUrl });
+    }
+
+    [HttpPost("{chatId}/group/members")]
+    public async Task<IActionResult> AddGroupMember(Guid chatId, [FromBody] AddGroupMemberRequest req)
+    {
+        var userId = CurrentUserId;
+        var chat = await _context.Chats
+            .Include(c => c.Members)
+            .FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+
+        if (chat == null) return NotFound();
+        var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        if (chat.Members.Any(m => m.UserId == req.UserId))
+            return BadRequest("Пользователь уже в группе");
+
+        var userExists = await _context.Users.AnyAsync(u => u.Id == req.UserId);
+        if (!userExists) return NotFound("Пользователь не найден");
+
+        var role = Enum.IsDefined(typeof(GroupRole), req.Role) ? (GroupRole)req.Role : GroupRole.Member;
+        _context.ChatMembers.Add(new ChatMember
+        {
+            ChatId = chatId,
+            UserId = req.UserId,
+            Role = role
+        });
+        await _context.SaveChangesAsync();
+        await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId).Append(req.UserId));
+        return Ok();
+    }
+
+    [HttpPut("{chatId}/group/members/{targetUserId}")]
+    public async Task<IActionResult> UpdateGroupMemberRole(Guid chatId, Guid targetUserId, [FromBody] UpdateGroupMemberRoleRequest req)
+    {
+        var userId = CurrentUserId;
+        var chat = await _context.Chats
+            .Include(c => c.Members)
+            .FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+
+        if (chat == null) return NotFound();
+        var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var target = chat.Members.FirstOrDefault(m => m.UserId == targetUserId);
+        if (target == null) return NotFound();
+        if (!Enum.IsDefined(typeof(GroupRole), req.Role)) return BadRequest("Некорректная роль");
+
+        target.Role = (GroupRole)req.Role;
+        await _context.SaveChangesAsync();
+        await NotifyUsersChatsUpdated(new[] { targetUserId });
+        return Ok(new { role = (int)target.Role });
+    }
+
+    [HttpDelete("{chatId}/group/members/{targetUserId}")]
+    public async Task<IActionResult> RemoveGroupMember(Guid chatId, Guid targetUserId)
+    {
+        var userId = CurrentUserId;
+        var chat = await _context.Chats
+            .Include(c => c.Members)
+            .FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+
+        if (chat == null) return NotFound();
+        var me = chat.Members.FirstOrDefault(m => m.UserId == userId);
+        if (me == null) return Forbid();
+
+        var isSelf = targetUserId == userId;
+        if (!isSelf && me.Role != GroupRole.Admin) return Forbid();
+
+        var target = chat.Members.FirstOrDefault(m => m.UserId == targetUserId);
+        if (target == null) return NotFound();
+
+        _context.ChatMembers.Remove(target);
+        await _context.SaveChangesAsync();
+        await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId).Append(targetUserId));
+        return Ok();
     }
 
     [HttpPost("{chatId}/pin")]
@@ -376,13 +538,11 @@ public class ChatController : ControllerBase
     [HttpPost("{chatId}/messages/{messageId}/pin")]
     public async Task<IActionResult> TogglePinMessage(Guid chatId, Guid messageId)
     {
+        var userId = CurrentUserId;
         var message = await _context.Messages
             .FirstOrDefaultAsync(m => m.Id == messageId && m.ChatId == chatId);
 
         if (message == null) return NotFound();
-
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized();
 
         var chatObj = await _context.Chats.AsNoTracking().FirstOrDefaultAsync(c => c.Id == chatId);
         if (chatObj?.Type == ChatType.Group)
@@ -395,14 +555,22 @@ public class ChatController : ControllerBase
         message.IsPinned = !message.IsPinned;
         await _context.SaveChangesAsync();
 
+        var latestPinned = await _context.Messages
+            .AsNoTracking()
+            .Where(m => m.ChatId == chatId && m.IsPinned)
+            .OrderByDescending(m => m.SentAt)
+            .Select(m => new PinnedMessageDto { Id = m.Id, Content = m.Content ?? "Вложение" })
+            .FirstOrDefaultAsync();
+
         await _hub.Clients.Group(chatId.ToString()).SendAsync("MessagePinned", new
         {
             chatId = chatId.ToString(),
             messageId = messageId.ToString(),
-            isPinned = message.IsPinned
+            isPinned = message.IsPinned,
+            latestPinned
         });
 
-        return Ok(new { isPinned = message.IsPinned });
+        return Ok(new { isPinned = message.IsPinned, latestPinned });
     }
 
     [HttpDelete("{chatId}/messages")]
@@ -443,12 +611,16 @@ public class ChatController : ControllerBase
             .AnyAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
         if (!isMember) return Forbid();
 
-        var ct = file.ContentType.ToLower();
-        var isAllowed = (ct.StartsWith("image/") && new[] { "png", "jpeg", "gif", "webp" }.Any(e => ct.Contains(e)))
-                     || (ct.StartsWith("video/") && new[] { "mp4", "webm" }.Any(e => ct.Contains(e)))
-                     || ct.StartsWith("audio/");
-        if (!isAllowed)
-            return BadRequest("Разрешены только изображения, видео и аудио");
+        var ct = (file.ContentType ?? "").ToLower();
+        var ext = Path.GetExtension(file.FileName).ToLower();
+        var allowedDocExtensions = new[] { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".md", ".json", ".zip", ".rar", ".7z", ".xml" };
+        var isImage = ct.StartsWith("image/") && new[] { "png", "jpeg", "gif", "webp" }.Any(e => ct.Contains(e));
+        var isVideo = ct.StartsWith("video/") && new[] { "mp4", "webm" }.Any(e => ct.Contains(e));
+        var isAudio = ct.StartsWith("audio/");
+        var isDocument = !isImage && !isVideo && !isAudio && allowedDocExtensions.Contains(ext);
+
+        if (!isImage && !isVideo && !isAudio && !isDocument)
+            return BadRequest("Неподдерживаемый тип файла");
 
         if (file.Length > 50 * 1024 * 1024)
             return BadRequest("Файл слишком большой (макс. 50MB)");
@@ -458,8 +630,7 @@ public class ChatController : ControllerBase
         var folderPath = Path.Combine(rootPath, "attachments", chatId.ToString());
         if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
 
-        var extension = Path.GetExtension(file.FileName).ToLower();
-        var fileName = $"{Guid.NewGuid()}{extension}";
+        var fileName = $"{Guid.NewGuid()}{ext}";
         var filePath = Path.Combine(folderPath, fileName);
 
         using (var stream = new FileStream(filePath, FileMode.Create))
@@ -469,11 +640,10 @@ public class ChatController : ControllerBase
         var baseUrl = $"{scheme}://{Request.Host}";
         var attachmentUrl = $"{baseUrl}/api/files/{chatId}/{fileName}";
 
-        var isVideo = ct.StartsWith("video/");
-        var isAudio = ct.StartsWith("audio/");
         var messageType = isAudio ? MessageType.Voice
                         : isVideo ? MessageType.Video
-                        : MessageType.Image;
+                        : isImage ? MessageType.Image
+                        : MessageType.File;
 
         string? replyToContent = null;
         string? replyToUsername = null;
@@ -493,11 +663,13 @@ public class ChatController : ControllerBase
                     : replyMsg.Type == MessageType.Image ? "Изображение"
                     : replyMsg.Type == MessageType.Video ? "Видео"
                     : replyMsg.Type == MessageType.Sticker ? "Стикер"
+                    : replyMsg.Type == MessageType.File ? (replyMsg.Content ?? "Файл")
                     : replyMsg.Content;
                 replyToUsername = replyMsg.User?.Username;
             }
         }
 
+        var safeOriginalName = Path.GetFileName(file.FileName);
         var message = new Message
         {
             Id = Guid.NewGuid(),
@@ -505,7 +677,8 @@ public class ChatController : ControllerBase
             UserId = userId,
             Content = isAudio ? "Голосовое"
                     : isVideo ? "Видео"
-                    : "Изображение",
+                    : isImage ? "Изображение"
+                    : safeOriginalName,
             AttachmentUrl = attachmentUrl,
             Type = messageType,
             SentAt = DateTime.UtcNow,
@@ -563,6 +736,12 @@ public class ChatController : ControllerBase
     }
 }
 
+public record PinnedMessageDto
+{
+    public Guid Id { get; set; }
+    public string Content { get; set; } = "";
+}
+
 public record ChatDto
 {
     public Guid Id { get; set; }
@@ -572,6 +751,8 @@ public record ChatDto
     public int UnreadCount { get; set; }
     public bool IsPinned { get; set; }
     public int MyRole { get; set; }
+    public int MemberCount { get; set; }
+    public PinnedMessageDto? PinnedMessage { get; set; }
     public string? LastMessage { get; set; }
     public bool IsContact { get; set; }
 }
@@ -586,6 +767,7 @@ public record ReactionDto
 public record MessageDto
 {
     public Guid Id { get; set; }
+    public Guid ChatId { get; set; }
     public string? Content { get; set; }
     public string? AttachmentUrl { get; set; }
     public string? Type { get; set; }
@@ -612,5 +794,16 @@ public class EditMessageRequest
 public class GroupMemberDto
 {
     public Guid UserId { get; set; }
+    public int Role { get; set; }
+}
+
+public class AddGroupMemberRequest
+{
+    public Guid UserId { get; set; }
+    public int Role { get; set; }
+}
+
+public class UpdateGroupMemberRoleRequest
+{
     public int Role { get; set; }
 }
