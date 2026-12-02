@@ -195,21 +195,21 @@ onMounted(() => loadStats());
 </script>
 
 <template>
-  <div class="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-ink)] font-sans overflow-y-auto">
+  <div class="min-h-screen bg-(--canvas-bg) text-(--text-ink) font-sans overflow-y-auto">
 
     <!-- Шапка -->
-    <header class="bg-[var(--sheet-bg)] border-b border-[var(--border-hairline)] px-6 py-4 flex items-center justify-between">
+    <header class="bg-(--sheet-bg) border-b border-(--border-hairline) px-6 py-4 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <button @click="router.push('/chat')"
-                class="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-[var(--sheet-hover)] transition-colors text-[var(--chat-accent)]">
+                class="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-(--sheet-hover) transition-colors text-(--chat-accent)">
           <ChevronLeft class="w-5 h-5" />
         </button>
         <div>
           <h1 class="text-lg font-bold tracking-tight flex items-center gap-2">
-            <Settings class="w-4 h-4 text-[var(--text-muted)]" />
+            <Settings class="w-4 h-4 text-(--text-muted)" />
             <span>Админ панель</span>
           </h1>
-          <p class="text-xs text-[var(--text-muted)]">Pozitron</p>
+          <p class="text-xs text-(--text-muted)">Pozitron</p>
         </div>
       </div>
       <button @click="handleLogout"
@@ -229,8 +229,8 @@ onMounted(() => loadStats());
         :class="[
           'px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2',
           activeTab === tab.key
-            ? 'bg-[var(--chat-accent)] text-white'
-            : 'bg-[var(--sheet-subtle)] text-[var(--text-secondary)] hover:bg-[var(--sheet-hover)]'
+            ? 'bg-(--chat-accent) text-white'
+            : 'bg-(--sheet-subtle) text-(--text-secondary) hover:bg-(--sheet-hover)'
         ]">
         <component :is="tab.icon" class="w-4 h-4" />
         <span>{{ tab.label }}</span>
@@ -242,17 +242,17 @@ onMounted(() => loadStats());
       <!-- Скелетоны загрузки -->
       <div v-if="loading && activeTab === 'stats'" class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div v-for="i in 4" :key="i" class="surface-sheet rounded-xl p-5 space-y-3 animate-pulse">
-          <div class="w-10 h-10 rounded-lg bg-[var(--sheet-subtle)]"></div>
-          <div class="h-6 w-16 rounded bg-[var(--sheet-subtle)]"></div>
-          <div class="h-3 w-24 rounded bg-[var(--sheet-subtle)]"></div>
+          <div class="w-10 h-10 rounded-lg bg-(--sheet-subtle)"></div>
+          <div class="h-6 w-16 rounded bg-(--sheet-subtle)"></div>
+          <div class="h-3 w-24 rounded bg-(--sheet-subtle)"></div>
         </div>
       </div>
       <div v-else-if="loading" class="space-y-3">
         <div v-for="i in 6" :key="i" class="surface-sheet rounded-xl p-4 flex items-center gap-4 animate-pulse">
-          <div class="w-10 h-10 rounded-lg bg-[var(--sheet-subtle)] shrink-0"></div>
+          <div class="w-10 h-10 rounded-lg bg-(--sheet-subtle) shrink-0"></div>
           <div class="flex-1 space-y-2">
-            <div class="h-3.5 w-32 rounded bg-[var(--sheet-subtle)]"></div>
-            <div class="h-3 w-48 rounded bg-[var(--sheet-subtle)]"></div>
+            <div class="h-3.5 w-32 rounded bg-(--sheet-subtle)"></div>
+            <div class="h-3 w-48 rounded bg-(--sheet-subtle)"></div>
           </div>
         </div>
       </div>
@@ -266,11 +266,11 @@ onMounted(() => loadStats());
           { label: 'Заблокировано', value: stats.bannedUsers, icon: Ban },
         ]" :key="item.label"
           class="surface-sheet rounded-xl p-5">
-          <div class="w-10 h-10 rounded-lg bg-[var(--sheet-subtle)] border border-[var(--border-hairline)] text-[var(--chat-accent)] flex items-center justify-center mb-3">
+          <div class="w-10 h-10 rounded-lg bg-(--sheet-subtle) border border-(--border-hairline) text-(--chat-accent) flex items-center justify-center mb-3">
             <component :is="item.icon" class="w-5 h-5" />
           </div>
           <p class="text-2xl font-bold">{{ item.value }}</p>
-          <p class="text-xs text-[var(--text-muted)] mt-1">{{ item.label }}</p>
+          <p class="text-xs text-(--text-muted) mt-1">{{ item.label }}</p>
         </div>
       </div>
 
@@ -278,15 +278,15 @@ onMounted(() => loadStats());
       <div v-if="!loading && activeTab === 'users'" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
           <input v-model="userSearch" @input="usersLimit = 30" type="text" placeholder="Поиск по никнейму..."
-                 class="w-full sm:max-w-xs surface-sheet border border-[var(--border-hairline)] rounded-lg px-3.5 py-2 text-xs outline-none focus:border-[var(--chat-accent)] select-text">
-          <span class="text-xs text-[var(--text-muted)] shrink-0">Всего: {{ totalFilteredUsers }}</span>
+                 class="w-full sm:max-w-xs surface-sheet border border-(--border-hairline) rounded-lg px-3.5 py-2 text-xs outline-none focus:border-(--chat-accent) select-text">
+          <span class="text-xs text-(--text-muted) shrink-0">Всего: {{ totalFilteredUsers }}</span>
         </div>
         <div v-for="user in filteredUsers" :key="user.id"
              class="surface-sheet rounded-xl p-4 flex items-center gap-4">
 
           <!-- Аватар -->
           <img v-if="user.avatarUrl" :src="user.avatarUrl" class="w-10 h-10 rounded-lg object-cover shrink-0">
-          <div v-else class="w-10 h-10 rounded-lg bg-[var(--chat-accent)] text-white flex items-center justify-center font-bold text-sm shrink-0">
+          <div v-else class="w-10 h-10 rounded-lg bg-(--chat-accent) text-white flex items-center justify-center font-bold text-sm shrink-0">
             {{ user.username?.[0]?.toUpperCase() }}
           </div>
 
@@ -295,7 +295,7 @@ onMounted(() => loadStats());
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-bold text-sm">{{ user.emojiPrefix }} {{ user.username }}</span>
               <span v-if="user.role === 1"
-                    class="px-2 py-0.5 bg-[var(--chat-accent)]/15 text-[var(--chat-accent)] text-[10px] font-bold rounded border border-[var(--chat-accent)]/25">
+                    class="px-2 py-0.5 bg-(--chat-accent)/15 text-(--chat-accent) text-[10px] font-bold rounded border border-(--chat-accent)/25">
                 ADMIN
               </span>
               <span v-if="user.isBanned"
@@ -303,7 +303,7 @@ onMounted(() => loadStats());
                 БАН
               </span>
             </div>
-            <p class="text-xs text-[var(--text-muted)] mt-0.5">
+            <p class="text-xs text-(--text-muted) mt-0.5">
               {{ user.messageCount }} сообщ. · {{ formatDate(user.createdAt) }}
             </p>
           </div>
@@ -311,7 +311,7 @@ onMounted(() => loadStats());
           <!-- Кнопки действий (только для не-админов) -->
           <div v-if="user.role !== 1" class="flex items-center gap-2 shrink-0">
             <button @click="openResetPassword(user)"
-                    class="w-8 h-8 flex items-center justify-center rounded-lg bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] text-[var(--text-secondary)] hover:text-[var(--text-ink)] transition-colors"
+                    class="w-8 h-8 flex items-center justify-center rounded-lg bg-(--sheet-subtle) hover:bg-(--sheet-hover) text-(--text-secondary) hover:text-(--text-ink) transition-colors"
                     title="Сбросить пароль">
               <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -321,8 +321,8 @@ onMounted(() => loadStats());
             <button @click="toggleBan(user)"
                     :class="['w-8 h-8 flex items-center justify-center rounded-lg transition-colors',
                       user.isBanned
-                        ? 'bg-[var(--chat-accent)]/15 hover:bg-[var(--chat-accent)]/25 text-[var(--chat-accent)]'
-                        : 'bg-[var(--sheet-subtle)] hover:bg-amber-600/20 text-[var(--text-secondary)] hover:text-amber-400']"
+                        ? 'bg-(--chat-accent)/15 hover:bg-(--chat-accent)/25 text-(--chat-accent)'
+                        : 'bg-(--sheet-subtle) hover:bg-amber-600/20 text-(--text-secondary) hover:text-amber-400']"
                     :title="user.isBanned ? 'Разблокировать' : 'Заблокировать'">
               <svg v-if="!user.isBanned" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
@@ -333,7 +333,7 @@ onMounted(() => loadStats());
             </button>
 
             <button @click="deleteUser(user)"
-                    class="w-8 h-8 flex items-center justify-center rounded-lg bg-[var(--sheet-subtle)] hover:bg-red-600/25 text-[var(--text-secondary)] hover:text-red-400 transition-colors"
+                    class="w-8 h-8 flex items-center justify-center rounded-lg bg-(--sheet-subtle) hover:bg-red-600/25 text-(--text-secondary) hover:text-red-400 transition-colors"
                     title="Удалить">
               <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -342,7 +342,7 @@ onMounted(() => loadStats());
           </div>
         </div>
         <div v-if="filteredUsers.length < totalFilteredUsers" class="pt-2 text-center">
-          <button @click="usersLimit += 30" class="px-4 py-2 rounded-lg surface-sheet hover:bg-[var(--sheet-hover)] text-xs font-medium text-[var(--text-secondary)]">
+          <button @click="usersLimit += 30" class="px-4 py-2 rounded-lg surface-sheet hover:bg-(--sheet-hover) text-xs font-medium text-(--text-secondary)">
             Показать ещё ({{ totalFilteredUsers - filteredUsers.length }})
           </button>
         </div>
@@ -352,28 +352,28 @@ onMounted(() => loadStats());
       <div v-if="!loading && activeTab === 'messages'" class="space-y-2.5">
         <div class="flex items-center justify-between gap-3">
           <input v-model="messageSearch" @input="messagesLimit = 30" type="text" placeholder="Поиск по тексту, автору или чату..."
-                 class="w-full sm:max-w-xs surface-sheet border border-[var(--border-hairline)] rounded-lg px-3.5 py-2 text-xs outline-none focus:border-[var(--chat-accent)] select-text">
-          <span class="text-xs text-[var(--text-muted)] shrink-0">Всего: {{ totalFilteredMessages }}</span>
+                 class="w-full sm:max-w-xs surface-sheet border border-(--border-hairline) rounded-lg px-3.5 py-2 text-xs outline-none focus:border-(--chat-accent) select-text">
+          <span class="text-xs text-(--text-muted) shrink-0">Всего: {{ totalFilteredMessages }}</span>
         </div>
         <div v-for="msg in filteredMessages" :key="msg.id"
              class="surface-sheet rounded-xl px-4 py-3 flex items-start gap-3">
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2 mb-1">
-              <span class="text-xs font-bold text-[var(--chat-accent)]">{{ msg.username }}</span>
-              <span class="text-[10px] text-[var(--text-muted)]">в {{ msg.chatName }}</span>
-              <span class="text-[10px] text-[var(--text-muted)]">· {{ formatDate(msg.sentAt) }}</span>
+              <span class="text-xs font-bold text-(--chat-accent)">{{ msg.username }}</span>
+              <span class="text-[10px] text-(--text-muted)">в {{ msg.chatName }}</span>
+              <span class="text-[10px] text-(--text-muted)">· {{ formatDate(msg.sentAt) }}</span>
             </div>
-            <p class="text-sm text-[var(--text-secondary)] break-words">{{ msg.content }}</p>
+            <p class="text-sm text-(--text-secondary) wrap-break-word">{{ msg.content }}</p>
           </div>
           <button @click="deleteMessage(msg.id)"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--sheet-subtle)] hover:bg-red-600/25 text-[var(--text-muted)] hover:text-red-400 transition-colors shrink-0 mt-0.5">
+                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-(--sheet-subtle) hover:bg-red-600/25 text-(--text-muted) hover:text-red-400 transition-colors shrink-0 mt-0.5">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
             </svg>
           </button>
         </div>
         <div v-if="filteredMessages.length < totalFilteredMessages" class="pt-2 text-center">
-          <button @click="messagesLimit += 30" class="px-4 py-2 rounded-lg surface-sheet hover:bg-[var(--sheet-hover)] text-xs font-medium text-[var(--text-secondary)]">
+          <button @click="messagesLimit += 30" class="px-4 py-2 rounded-lg surface-sheet hover:bg-(--sheet-hover) text-xs font-medium text-(--text-secondary)">
             Показать ещё ({{ totalFilteredMessages - filteredMessages.length }})
           </button>
         </div>
@@ -387,16 +387,16 @@ onMounted(() => loadStats());
         <div @click="resetPasswordModal = false" class="absolute inset-0 bg-black/70"></div>
         <div class="relative surface-sheet w-full sm:max-w-sm rounded-t-xl sm:rounded-xl p-6">
           <h3 class="font-bold text-lg mb-1">Сброс пароля</h3>
-          <p class="text-sm text-[var(--text-muted)] mb-4">Пользователь: <span class="text-[var(--text-ink)] font-bold">{{ resetPasswordUser?.username }}</span></p>
+          <p class="text-sm text-(--text-muted) mb-4">Пользователь: <span class="text-(--text-ink) font-bold">{{ resetPasswordUser?.username }}</span></p>
           <input v-model="newPassword" type="text" placeholder="Новый пароль"
-                 class="w-full surface-subtle border border-[var(--border-hairline)] rounded-lg px-4 py-3 text-sm outline-none focus:border-[var(--chat-accent)] mb-4 select-text">
+                 class="w-full surface-subtle border border-(--border-hairline) rounded-lg px-4 py-3 text-sm outline-none focus:border-(--chat-accent) mb-4 select-text">
           <div class="flex gap-3">
             <button @click="resetPasswordModal = false"
-                    class="flex-1 bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] font-bold py-3 rounded-lg text-sm transition-colors">
+                    class="flex-1 bg-(--sheet-subtle) hover:bg-(--sheet-hover) font-bold py-3 rounded-lg text-sm transition-colors">
               Отмена
             </button>
             <button @click="submitResetPassword" :disabled="resetLoading || !newPassword.trim()"
-                    class="flex-1 bg-[var(--chat-accent)] text-white font-bold py-3 rounded-lg text-sm transition-opacity hover:opacity-90 disabled:opacity-50">
+                    class="flex-1 bg-(--chat-accent) text-white font-bold py-3 rounded-lg text-sm transition-opacity hover:opacity-90 disabled:opacity-50">
               {{ resetLoading ? 'Сохраняем...' : 'Сохранить' }}
             </button>
           </div>
@@ -409,10 +409,10 @@ onMounted(() => loadStats());
       <div v-if="confirmModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div @click="confirmModal = null" class="absolute inset-0 bg-black/70"></div>
         <div class="relative surface-sheet w-full max-w-xs rounded-xl p-5 space-y-4">
-          <p class="text-sm font-semibold text-[var(--text-ink)]">{{ confirmModal.title }}</p>
+          <p class="text-sm font-semibold text-(--text-ink)">{{ confirmModal.title }}</p>
           <div class="flex gap-2.5">
             <button @click="confirmModal = null"
-                    class="flex-1 bg-[var(--sheet-subtle)] hover:bg-[var(--sheet-hover)] font-semibold py-2.5 rounded-lg text-xs transition-colors">
+                    class="flex-1 bg-(--sheet-subtle) hover:bg-(--sheet-hover) font-semibold py-2.5 rounded-lg text-xs transition-colors">
               Отмена
             </button>
             <button @click="runConfirmedAction" :disabled="confirmRunning"

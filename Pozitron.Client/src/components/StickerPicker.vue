@@ -63,7 +63,7 @@ const uploadSticker = async (event: Event) => {
       <div class="w-14 surface-subtle border-r border-hairline flex flex-col items-center py-2 gap-2 overflow-y-auto shrink-0">
         <button v-for="pack in chat.stickerPacks" :key="pack.id" @click="selectPack(pack.id)"
                 :class="['w-10 h-10 rounded-lg overflow-hidden border-2 transition-colors',
-                  activePack?.id === pack.id ? 'border-[var(--chat-accent)]' : 'border-transparent']">
+                  activePack?.id === pack.id ? 'border-(--chat-accent)' : 'border-transparent']">
           <img v-if="pack.coverUrl" :src="pack.coverUrl" class="w-full h-full object-cover">
           <div v-else class="w-full h-full surface-sheet flex items-center justify-center text-xs font-bold text-ink">
             {{ pack.name[0] }}
@@ -72,7 +72,7 @@ const uploadSticker = async (event: Event) => {
         <button @click="isCreatePackOpen = !isCreatePackOpen; activeStickerPackId = null"
                 :class="['w-10 h-10 rounded-lg border-2 flex items-center justify-center transition-colors',
                   isCreatePackOpen
-                    ? 'border-[var(--chat-accent)] bg-[var(--chat-accent)]/20 text-[var(--chat-accent)]'
+                    ? 'border-(--chat-accent) bg-(--chat-accent)/20 text-(--chat-accent)'
                     : 'border-hairline text-dim hover:text-ink']">
           <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -97,11 +97,11 @@ const uploadSticker = async (event: Event) => {
           <div class="flex items-center justify-between px-3 pt-3 pb-2 border-b border-hairline">
             <p class="text-xs font-bold text-ink truncate">{{ activePack.name }}</p>
             <label v-if="activePack.createdByMe"
-                   class="cursor-pointer w-7 h-7 rounded-lg surface-subtle border border-hairline flex items-center justify-center transition-colors hover:text-[var(--chat-accent)]">
+                   class="cursor-pointer w-7 h-7 rounded-lg surface-subtle border border-hairline flex items-center justify-center transition-colors hover:text-(--chat-accent)">
               <svg v-if="!uploadingSticker" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
               </svg>
-              <div v-else class="w-3 h-3 rounded-sm bg-[var(--chat-accent)] animate-pulse"></div>
+              <div v-else class="w-3 h-3 rounded-sm bg-(--chat-accent) animate-pulse"></div>
               <input type="file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" @change="uploadSticker">
             </label>
           </div>

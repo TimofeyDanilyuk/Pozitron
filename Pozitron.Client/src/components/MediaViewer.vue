@@ -18,7 +18,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[100] flex items-center justify-center"
+    <div class="fixed inset-0 z-100 flex items-center justify-center"
          @click.self="emit('close')">
 
       <!-- Фон -->

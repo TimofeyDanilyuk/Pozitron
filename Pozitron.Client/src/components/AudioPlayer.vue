@@ -185,10 +185,10 @@ onUnmounted(() => {
     <!-- Waveform + время -->
     <div class="flex-1 min-w-0">
       <!-- Waveform bars -->
-      <div class="relative h-7 cursor-pointer flex items-end justify-between gap-[2px] mb-1 overflow-hidden"
+      <div class="relative h-7 cursor-pointer flex items-end justify-between gap-0.5 mb-1 overflow-hidden"
            @click="seek">
         <div v-for="(h, i) in waveHeights" :key="i"
-             class="rounded-full transition-colors duration-75 flex-1 min-w-[2px] max-w-[3px]"
+             class="rounded-full transition-colors duration-75 flex-1 min-w-0.5 max-w-0.75"
              :style="{
                height: `${Math.round(h * 24) + 3}px`,
                background: i / BARS <= progress
