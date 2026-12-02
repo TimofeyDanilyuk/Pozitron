@@ -4,8 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Pozitron.Api.Data;
 using Pozitron.Api.Entitites;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace Pozitron.Api.Controllers;
 
@@ -146,18 +145,36 @@ public class StickerController : ControllerBase
         else
         {
             using var inputStream = file.OpenReadStream();
-            using var image = await SixLabors.ImageSharp.Image.LoadAsync(inputStream);
+            using var original = SKBitmap.Decode(inputStream);
+            if (original == null)
+                return BadRequest("Не удалось прочитать изображение");
 
-            if (image.Width > 512 || image.Height > 512)
+            SKBitmap targetBitmap = original;
+            SKBitmap? resizedBitmap = null;
+            try
             {
-                image.Mutate(x => x.Resize(new ResizeOptions
+                if (original.Width > 512 || original.Height > 512)
                 {
-                    Size = new SixLabors.ImageSharp.Size(512, 512),
-                    Mode = ResizeMode.Max
-                }));
-            }
+                    var scale = Math.Min(512.0 / original.Width, 512.0 / original.Height);
+                    var newWidth = Math.Max(1, (int)Math.Round(original.Width * scale));
+                    var newHeight = Math.Max(1, (int)Math.Round(original.Height * scale));
+                    resizedBitmap = original.Resize(
+                        new SKImageInfo(newWidth, newHeight),
+                        new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear)
+                    );
+                    if (resizedBitmap != null)
+                        targetBitmap = resizedBitmap;
+                }
 
-            await image.SaveAsPngAsync(filePath);
+                using var image = SKImage.FromBitmap(targetBitmap);
+                using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+                await using var outStream = new FileStream(filePath, FileMode.Create);
+                encoded.SaveTo(outStream);
+            }
+            finally
+            {
+                resizedBitmap?.Dispose();
+            }
         }
 
         var url = $"/uploads/stickers/{packId}/{fileName}";
