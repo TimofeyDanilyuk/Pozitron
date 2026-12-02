@@ -157,12 +157,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex items-center gap-3 px-3 py-2.5 rounded-2xl select-none w-64 border transition-all"
+  <div class="flex items-center gap-3 px-3 py-2.5 rounded-xl select-none w-64 border transition-colors"
        :style="isOwn ? {
          background: 'var(--own-msg-bg)',
-         borderColor: 'rgba(var(--chat-accent-rgb), 0.35)',
-         borderLeftWidth: '3px',
-         borderLeftColor: 'var(--chat-accent)'
+         borderColor: 'rgba(var(--chat-accent-rgb), 0.25)'
        } : {
          background: 'var(--sheet-subtle)',
          borderColor: 'var(--border-hairline)'
@@ -170,10 +168,10 @@ onUnmounted(() => {
 
     <!-- Кнопка Play/Pause -->
     <button @click="togglePlay"
-            class="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-95 text-white"
+            class="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors text-white"
             style="background: var(--chat-accent);">
       <!-- Загрузка -->
-      <div v-if="isLoading" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+      <div v-if="isLoading" class="w-3.5 h-3.5 rounded-sm bg-white/80 animate-pulse"></div>
       <!-- Play -->
       <svg v-else-if="!isPlaying" viewBox="0 0 24 24" class="w-4 h-4 fill-white ml-0.5">
         <path d="M8 5v14l11-7z"/>

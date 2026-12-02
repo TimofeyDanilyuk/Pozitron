@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Forward } from 'lucide-vue-next';
+import { Forward, CornerUpLeft } from './icons';
 import AudioPlayer from './AudioPlayer.vue';
 import MediaViewer from './MediaViewer.vue';
 import { useBlobCache } from '../composables/useBlobCache';
@@ -37,12 +37,11 @@ const forwardedData = computed(() => {
     <!-- Превью ответа -->
     <div v-if="msg.replyToUsername"
          @click="msg.replyToMessageId && scrollToMessage(msg.replyToMessageId)"
-         class="mb-1.5 px-3 py-1.5 rounded-xl border-l-2 text-xs opacity-80 max-w-full cursor-pointer hover:opacity-100 transition-opacity flex items-center gap-2"
+         class="mb-1.5 px-3 py-1.5 rounded-lg text-xs opacity-85 max-w-full cursor-pointer hover:opacity-100 transition-opacity flex items-center gap-2 border border-hairline"
          :style="{
-           borderLeftColor: 'var(--chat-accent)',
            background: isOwn ? 'rgba(var(--chat-accent-rgb), 0.12)' : 'var(--sheet-subtle)'
          }">
-      <span class="w-1 h-3.5 rounded-full shrink-0" style="background: var(--chat-accent)"></span>
+      <CornerUpLeft class="w-3.5 h-3.5 shrink-0" style="color: var(--chat-accent)" />
       <div class="min-w-0">
         <p class="font-semibold truncate text-[11.5px]" style="color: var(--chat-accent)">{{ msg.replyToUsername }}</p>
         <p class="truncate text-dim text-[11px]">{{ msg.replyToContent }}</p>
@@ -52,8 +51,8 @@ const forwardedData = computed(() => {
     <!-- Стикер -->
     <div v-if="msg.type === 'Sticker' && msg.attachmentUrl"
          @click="msg.packId && onStickerClick(msg.packId)"
-         class="cursor-pointer active:scale-95 transition-transform relative inline-block">
-      <img :src="msg.attachmentUrl" class="w-32 h-32 object-contain rounded-2xl" draggable="false" oncontextmenu="return false">
+         class="cursor-pointer relative inline-block">
+      <img :src="msg.attachmentUrl" class="w-32 h-32 object-contain rounded-xl" draggable="false" oncontextmenu="return false">
       <span v-if="isOwn" class="absolute bottom-1 right-1 opacity-80" style="color: var(--chat-accent)">
         <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-current stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -64,15 +63,13 @@ const forwardedData = computed(() => {
     <div v-else-if="msg.type === 'Image' && msg.attachmentUrl" class="relative inline-block">
       <img v-if="getResolvedUrl(msg.attachmentUrl)"
            :src="getResolvedUrl(msg.attachmentUrl)"
-           class="max-w-xs rounded-2xl object-cover cursor-pointer active:scale-95 transition-transform border border-hairline shadow-xs"
+           class="max-w-xs rounded-xl object-cover cursor-pointer border border-hairline"
            draggable="false" oncontextmenu="return false"
            @click="openMedia(getResolvedUrl(msg.attachmentUrl), 'Image')">
-      <div v-else class="max-w-xs h-32 rounded-2xl surface-subtle flex items-center justify-center">
-        <div class="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin" style="border-color: var(--chat-accent); border-top-color: transparent"></div>
-      </div>
-      <span v-if="isOwn" class="absolute bottom-1.5 right-1.5 bg-black/40 backdrop-blur-xs rounded-full px-1 py-0.5" style="color: #10B981">
+      <div v-else class="w-48 h-32 rounded-xl surface-subtle animate-pulse"></div>
+      <span v-if="isOwn" class="absolute bottom-1.5 right-1.5 bg-black/55 rounded-full px-1 py-0.5" style="color: var(--chat-accent)">
         <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-white/80 stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-emerald-400 stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
     </div>
 
@@ -82,16 +79,14 @@ const forwardedData = computed(() => {
            class="relative max-w-xs cursor-pointer group"
            @click="openMedia(getResolvedUrl(msg.attachmentUrl), 'Video')">
         <video :src="getResolvedUrl(msg.attachmentUrl)"
-               class="max-w-xs rounded-2xl pointer-events-none border border-hairline"></video>
-        <div class="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/30 group-hover:bg-black/40 transition-colors">
-          <div class="w-11 h-11 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-white">
+               class="max-w-xs rounded-xl pointer-events-none border border-hairline"></video>
+        <div class="absolute inset-0 flex items-center justify-center rounded-xl bg-black/35 group-hover:bg-black/45 transition-colors">
+          <div class="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-white">
             <svg viewBox="0 0 24 24" class="w-5 h-5 fill-white ml-0.5"><path d="M8 5v14l11-7z"/></svg>
           </div>
         </div>
       </div>
-      <div v-else class="max-w-xs h-32 rounded-2xl surface-subtle flex items-center justify-center">
-        <div class="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin" style="border-color: var(--chat-accent); border-top-color: transparent"></div>
-      </div>
+      <div v-else class="w-48 h-32 rounded-xl surface-subtle animate-pulse"></div>
     </div>
 
     <!-- Голосовое -->
@@ -102,14 +97,12 @@ const forwardedData = computed(() => {
       :is-read="msg.isRead ?? false"
     />
 
-    <!-- Обычное текстовое сообщение (в стиле референса «Слой») -->
+    <!-- Обычное текстовое сообщение -->
     <div v-else
-      class="px-3.5 py-2.5 rounded-2xl text-[13.5px] break-words leading-relaxed transition-colors border"
+      class="px-3.5 py-2 rounded-xl text-[13.5px] break-words leading-relaxed transition-colors border"
       :style="isOwn ? {
         background: 'var(--own-msg-bg)',
-        borderColor: 'rgba(var(--chat-accent-rgb), 0.3)',
-        borderLeftWidth: '3px',
-        borderLeftColor: 'var(--chat-accent)',
+        borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
         color: 'var(--text-ink)'
       } : {
         background: 'var(--sheet-subtle)',
@@ -145,7 +138,7 @@ const forwardedData = computed(() => {
          :class="['flex flex-wrap gap-1 mt-1.5', isOwn ? 'justify-end' : 'justify-start']">
       <button v-for="r in msg.reactions" :key="r.emoji"
               @click="addReaction(msg.id, r.emoji)"
-              :class="['flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs transition-all active:scale-90 border']"
+              :class="['flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs transition-colors border']"
               :style="r.userIds.some(id => id.toLowerCase() === currentUserId.toLowerCase()) ? {
                 background: 'rgba(var(--chat-accent-rgb), 0.16)',
                 borderColor: 'var(--chat-accent)',

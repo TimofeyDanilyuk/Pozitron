@@ -3,53 +3,58 @@
 
 :root,
 [data-theme="light"] {
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     
-    /* Акцент из референса «Поездка на Алтай» (глубокий хвойно-зеленый) */
+    /* Акцент (глубокий хвойно-зеленый) */
     --chat-accent: #3D7A5E;
+    --chat-accent-hover: #346950;
     --chat-accent-rgb: 61, 122, 94;
+    --status-online: #3D7A5E;
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Светлая тема — «Алебастр и Чернила» */
+    /* Светлая тема */
     --canvas-bg: #F3F1EC;
     --sheet-bg: #FCFBF9;
     --sheet-subtle: #F6F4EF;
     --sheet-hover: #EFECE5;
-    --strip-bg: rgba(252, 251, 249, 0.88);
-    --composer-bg: rgba(255, 255, 255, 0.94);
+    --strip-bg: #FCFBF9;
+    --composer-bg: #FFFFFF;
     --own-msg-bg: rgba(var(--chat-accent-rgb), 0.08);
     --moment-bg: rgba(243, 241, 236, 0.55);
-    --border-hairline: rgba(24, 24, 27, 0.085);
+    --border-hairline: rgba(24, 24, 27, 0.09);
     --border-strong: rgba(24, 24, 27, 0.16);
     --text-ink: #18181B;
     --text-secondary: #52525B;
-    --text-muted: #8A8A93;
-    --shadow-sheet: 0 18px 50px -22px rgba(24, 24, 27, 0.13), 0 1px 3px rgba(24, 24, 27, 0.04);
-    --shadow-float: 0 12px 32px -10px rgba(24, 24, 27, 0.16), 0 1px 2px rgba(24, 24, 27, 0.05);
-    --ambient-opacity: 0.14;
+    --text-muted: #6B6B73;
+    --shadow-sheet: 0 2px 8px rgba(24, 24, 27, 0.04);
+    --shadow-float: 0 4px 14px rgba(24, 24, 27, 0.08);
+    --ambient-opacity: 0;
 }
 
 .dark,
 [data-theme="dark"] {
-    /* Тёмная тема — «Обсидиан» */
-    --canvas-bg: #0E0F11;
-    --sheet-bg: #16171B;
-    --sheet-subtle: #1C1E23;
-    --sheet-hover: #23262D;
-    --strip-bg: rgba(22, 23, 27, 0.88);
-    --composer-bg: rgba(28, 30, 35, 0.94);
-    --own-msg-bg: rgba(var(--chat-accent-rgb), 0.14);
-    --moment-bg: rgba(255, 255, 255, 0.025);
+    /* Тёмная тема — графит и хвоя */
+    --chat-accent: #52A87D;
+    --chat-accent-hover: #45956E;
+    --chat-accent-rgb: 82, 168, 125;
+    --status-online: #52A87D;
+    --canvas-bg: #141518;
+    --sheet-bg: #1B1D21;
+    --sheet-subtle: #23262C;
+    --sheet-hover: #2B2F36;
+    --strip-bg: #1B1D21;
+    --composer-bg: #23262C;
+    --own-msg-bg: #1F3329;
+    --moment-bg: rgba(255, 255, 255, 0.03);
     --border-hairline: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.16);
-    --text-ink: #F4F4F5;
-    --text-secondary: #A1A1AA;
-    --text-muted: #71717A;
-    --shadow-sheet: 0 24px 60px -20px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.03);
-    --shadow-float: 0 16px 40px -10px rgba(0, 0, 0, 0.75);
-    --ambient-opacity: 0.18;
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text-ink: #EDEDEF;
+    --text-secondary: #A1A6B0;
+    --text-muted: #767C89;
+    --shadow-sheet: none;
+    --shadow-float: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
 * {
@@ -59,11 +64,10 @@
 html,
 body,
 #app {
-    height: 100%;
+    min-height: 100%;
     width: 100%;
     margin: 0;
     padding: 0;
-    overflow: hidden;
 }
 
 body {
@@ -82,8 +86,6 @@ body {
 
 .surface-strip {
     background-color: var(--strip-bg);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--border-hairline);
     box-shadow: var(--shadow-float);
     transition: background-color 280ms var(--ease-out), border-color 280ms var(--ease-out);
@@ -96,22 +98,9 @@ body {
 
 .surface-composer {
     background-color: var(--composer-bg);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-float);
     transition: background-color 280ms var(--ease-out), border-color 280ms var(--ease-out);
-}
-
-.ambient-canvas {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    background:
-        radial-gradient(60% 45% at 22% 0%, rgba(var(--chat-accent-rgb), var(--ambient-opacity)) 0%, transparent 72%),
-        radial-gradient(45% 40% at 85% 95%, rgba(var(--chat-accent-rgb), calc(var(--ambient-opacity) * 0.6)) 0%, transparent 70%);
-    transition: background 600ms ease;
 }
 
 .border-hairline { border-color: var(--border-hairline); }

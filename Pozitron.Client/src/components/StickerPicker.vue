@@ -56,13 +56,13 @@ const uploadSticker = async (event: Event) => {
 </script>
 
 <template>
-  <div class="mb-2 surface-sheet border border-hairline rounded-2xl overflow-hidden shadow-2xl"
+  <div class="mb-2 surface-sheet border border-hairline rounded-xl overflow-hidden shadow-sm"
        @click.stop>
     <div class="flex h-64">
       <!-- Список паков -->
       <div class="w-14 surface-subtle border-r border-hairline flex flex-col items-center py-2 gap-2 overflow-y-auto shrink-0">
         <button v-for="pack in chat.stickerPacks" :key="pack.id" @click="selectPack(pack.id)"
-                :class="['w-10 h-10 rounded-xl overflow-hidden border-2 transition-all active:scale-90',
+                :class="['w-10 h-10 rounded-lg overflow-hidden border-2 transition-colors',
                   activePack?.id === pack.id ? 'border-[var(--chat-accent)]' : 'border-transparent']">
           <img v-if="pack.coverUrl" :src="pack.coverUrl" class="w-full h-full object-cover">
           <div v-else class="w-full h-full surface-sheet flex items-center justify-center text-xs font-bold text-ink">
@@ -70,7 +70,7 @@ const uploadSticker = async (event: Event) => {
           </div>
         </button>
         <button @click="isCreatePackOpen = !isCreatePackOpen; activeStickerPackId = null"
-                :class="['w-10 h-10 rounded-xl border-2 flex items-center justify-center transition-all active:scale-90',
+                :class="['w-10 h-10 rounded-lg border-2 flex items-center justify-center transition-colors',
                   isCreatePackOpen
                     ? 'border-[var(--chat-accent)] bg-[var(--chat-accent)]/20 text-[var(--chat-accent)]'
                     : 'border-hairline text-dim hover:text-ink']">
@@ -85,9 +85,9 @@ const uploadSticker = async (event: Event) => {
         <div v-if="isCreatePackOpen" class="p-4 space-y-3">
           <p class="text-xs font-bold text-dim uppercase">Новый пак стикеров</p>
           <input v-model="newPackName" type="text" placeholder="Название пака..."
-                 class="w-full surface-subtle border border-hairline rounded-xl px-3 py-2 text-sm outline-none select-text text-ink">
+                 class="w-full surface-subtle border border-hairline rounded-lg px-3 py-2 text-sm outline-none select-text text-ink">
           <button @click="createPack" :disabled="creatingPack || !newPackName.trim()"
-                  class="w-full text-white font-medium py-2 rounded-xl text-sm active:scale-95 transition-all disabled:opacity-50"
+                  class="w-full text-white font-medium py-2 rounded-lg text-sm transition-colors disabled:opacity-50"
                   style="background: var(--chat-accent);">
             {{ creatingPack ? 'Создаём...' : 'Создать' }}
           </button>
@@ -97,18 +97,18 @@ const uploadSticker = async (event: Event) => {
           <div class="flex items-center justify-between px-3 pt-3 pb-2 border-b border-hairline">
             <p class="text-xs font-bold text-ink truncate">{{ activePack.name }}</p>
             <label v-if="activePack.createdByMe"
-                   class="cursor-pointer w-7 h-7 rounded-lg surface-subtle border border-hairline flex items-center justify-center transition-all active:scale-90 hover:text-[var(--chat-accent)]">
+                   class="cursor-pointer w-7 h-7 rounded-lg surface-subtle border border-hairline flex items-center justify-center transition-colors hover:text-[var(--chat-accent)]">
               <svg v-if="!uploadingSticker" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
               </svg>
-              <div v-else class="w-3 h-3 border-2 border-[var(--chat-accent)] border-t-transparent rounded-full animate-spin"></div>
+              <div v-else class="w-3 h-3 rounded-sm bg-[var(--chat-accent)] animate-pulse"></div>
               <input type="file" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" @change="uploadSticker">
             </label>
           </div>
           <div class="p-2 grid grid-cols-4 gap-1">
             <button v-for="sticker in activePack.stickers" :key="sticker.id"
                     @click="sendSticker(sticker.id)"
-                    class="w-full aspect-square rounded-xl overflow-hidden hover:bg-black/5 dark:hover:bg-white/5 active:scale-90 transition-all p-1">
+                    class="w-full aspect-square rounded-lg overflow-hidden hover:bg-black/5 dark:hover:bg-white/5 transition-colors p-1">
               <img :src="sticker.url" class="w-full h-full object-contain" draggable="false" oncontextmenu="return false">
             </button>
             <div v-if="activePack.stickers.length === 0"
