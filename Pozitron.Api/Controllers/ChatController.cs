@@ -45,6 +45,7 @@ public class ChatController : ControllerBase
                 AvatarUrl = cm.Chat.AvatarUrl,
                 UnreadCount = cm.UnreadCount,
                 IsPinned = cm.IsPinned,
+                MyRole = (int)cm.Role,
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
@@ -71,6 +72,7 @@ public class ChatController : ControllerBase
                     .FirstOrDefault(),
                 UnreadCount = cm.UnreadCount,
                 IsPinned = cm.IsPinned,
+                MyRole = (int)cm.Role,
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
@@ -281,7 +283,13 @@ public class ChatController : ControllerBase
             .FirstOrDefaultAsync(m => m.Id == messageId && m.ChatId == chatId);
 
         if (message == null) return NotFound();
-        if (message.UserId != userId) return Forbid();
+
+        if (message.UserId != userId)
+        {
+            var member = await _context.ChatMembers.AsNoTracking()
+                .FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+            if (member == null || member.Role < GroupRole.Editor) return Forbid();
+        }
 
         _context.Messages.Remove(message);
         await _context.SaveChangesAsync();
@@ -373,6 +381,17 @@ public class ChatController : ControllerBase
 
         if (message == null) return NotFound();
 
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Unauthorized();
+
+        var chatObj = await _context.Chats.AsNoTracking().FirstOrDefaultAsync(c => c.Id == chatId);
+        if (chatObj?.Type == ChatType.Group)
+        {
+            var member = await _context.ChatMembers.AsNoTracking()
+                .FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+            if (member == null || member.Role < GroupRole.Editor) return Forbid();
+        }
+
         message.IsPinned = !message.IsPinned;
         await _context.SaveChangesAsync();
 
@@ -390,8 +409,12 @@ public class ChatController : ControllerBase
     public async Task<IActionResult> DeleteMessages(Guid chatId, [FromBody] List<Guid> messageIds)
     {
         var userId = CurrentUserId;
+        var member = await _context.ChatMembers.AsNoTracking()
+            .FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        var canModerate = member != null && member.Role >= GroupRole.Editor;
+
         var messages = await _context.Messages
-            .Where(m => m.ChatId == chatId && messageIds.Contains(m.Id) && m.UserId == userId)
+            .Where(m => m.ChatId == chatId && messageIds.Contains(m.Id) && (canModerate || m.UserId == userId))
             .ToListAsync();
 
         if (messages.Count == 0) return NotFound();
@@ -548,6 +571,7 @@ public record ChatDto
     public string? AvatarUrl { get; set; }
     public int UnreadCount { get; set; }
     public bool IsPinned { get; set; }
+    public int MyRole { get; set; }
     public string? LastMessage { get; set; }
     public bool IsContact { get; set; }
 }
