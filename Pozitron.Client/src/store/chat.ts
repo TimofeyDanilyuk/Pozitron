@@ -38,6 +38,7 @@ export interface Chat {
   lastMessage?: string;
   unreadCount: number;
   isPinned?: boolean;
+  myRole?: number;
   isContact?: boolean;
 }
 
@@ -69,11 +70,13 @@ export const useChatStore = defineStore('chat', {
     typingUsers: {} as Record<string, { userId: string; username: string; activity: string; timeout?: ReturnType<typeof setTimeout> }>,
     hasMoreMessages: {} as Record<string, boolean>,
     loadingMore: false,
+    loadingChats: false,
+    loadingMessages: {} as Record<string, boolean>,
   }),
 
   getters: {
     contactChats: (state) => state.chats.filter(c => c.type === 1 && c.isContact),
-    otherChats: (state) => state.chats.filter(c => c.type === 0 || (c.type === 1 && !c.isContact)),
+    otherChats: (state) => state.chats.filter(c => c.type === 0 || c.type === 2 || (c.type === 1 && !c.isContact)),
   },
 
   actions: {
@@ -221,9 +224,14 @@ export const useChatStore = defineStore('chat', {
     },
 
     async loadChats() {
-      const { data } = await api.get('/chat');
-      this.chats = data;
-      await this._joinAllChats();
+      if (this.chats.length === 0) this.loadingChats = true;
+      try {
+        const { data } = await api.get('/chat');
+        this.chats = data;
+        await this._joinAllChats();
+      } finally {
+        this.loadingChats = false;
+      }
     },
 
     async openChat(chat: Chat) {
@@ -233,9 +241,14 @@ export const useChatStore = defineStore('chat', {
       this.replyingTo = null;
       await this.connection?.invoke('JoinChat', chat.id);
       if (!this.messages[chat.id]) {
-        const { data } = await api.get(`/chat/${chat.id}/messages?skip=0&take=50`);
-        this.messages[chat.id] = data;
-        this.hasMoreMessages[chat.id] = data.length >= 50;
+        this.loadingMessages[chat.id] = true;
+        try {
+          const { data } = await api.get(`/chat/${chat.id}/messages?skip=0&take=50`);
+          this.messages[chat.id] = data;
+          this.hasMoreMessages[chat.id] = data.length >= 50;
+        } finally {
+          this.loadingMessages[chat.id] = false;
+        }
       }
       await api.post(`/chat/${chat.id}/read`).catch(() => {});
     },

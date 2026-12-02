@@ -1,6 +1,8 @@
 import { ref } from 'vue';
+import { useToast } from './useToast';
 
 export function useVoiceRecorder(onRecorded: (file: File) => Promise<void>) {
+  const { showToast } = useToast();
   const isRecording = ref(false);
   const recordingDuration = ref(0);
   let mediaRecorder: MediaRecorder | null = null;
@@ -73,7 +75,7 @@ export function useVoiceRecorder(onRecorded: (file: File) => Promise<void>) {
         isRecording.value = true;
         startTimer();
       } catch {
-        alert('Нет доступа к микрофону');
+        showToast('Нет доступа к микрофону', 'error');
       }
     }
   };
