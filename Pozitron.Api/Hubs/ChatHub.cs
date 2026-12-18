@@ -14,12 +14,14 @@ public class ChatHub : Hub
 {
     private readonly AppDbContext _context;
     private readonly WebPushService _push;
+    private readonly IMessageModerationService _moderation;
     public static readonly ConcurrentDictionary<string, string> OnlineUsers = new();
 
-    public ChatHub(AppDbContext context, WebPushService push)
+    public ChatHub(AppDbContext context, WebPushService push, IMessageModerationService moderation)
     {
         _context = context;
         _push = push;
+        _moderation = moderation;
     }
 
     public override async Task OnConnectedAsync()
@@ -74,6 +76,27 @@ public class ChatHub : Hub
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);
         var user = await _context.Users.FindAsync(userId);
         if (user == null) return;
+
+        var chatGuid = Guid.Parse(chatId);
+        var chat = await _context.Chats
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == chatGuid);
+
+        if (chat != null && chat.Type != ChatType.Direct)
+        {
+            var moderation = await _moderation.EvaluateAsync(content);
+            if (moderation.IsUnwanted)
+            {
+                await Clients.Caller.SendAsync("MessageModerated", new
+                {
+                    chatId,
+                    category = moderation.Category,
+                    score = moderation.Score,
+                    reason = moderation.Reason
+                });
+                return;
+            }
+        }
 
         string? replyToContent = null;
         string? replyToUsername = null;

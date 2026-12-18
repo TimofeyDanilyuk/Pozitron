@@ -69,6 +69,7 @@ export const useChatStore = defineStore('chat', {
     typingUsers: {} as Record<string, { userId: string; username: string; activity: string; timeout?: ReturnType<typeof setTimeout> }>,
     hasMoreMessages: {} as Record<string, boolean>,
     loadingMore: false,
+    moderationNotice: null as { chatId: string; category: string; score: number; reason: string } | null,
   }),
 
   getters: {
@@ -97,6 +98,13 @@ export const useChatStore = defineStore('chat', {
         }
         const chat = this.chats.find(c => c.id === msg.chatId);
         if (chat) chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.content;
+      });
+
+      this.connection.on('MessageModerated', (notice: { chatId: string; category: string; score: number; reason: string }) => {
+        this.moderationNotice = notice;
+        setTimeout(() => {
+          if (this.moderationNotice === notice) this.moderationNotice = null;
+        }, 6000);
       });
 
       this.connection.on('OnlineUsers', (userIds: string[]) => {
