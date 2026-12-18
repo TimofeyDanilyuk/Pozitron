@@ -82,7 +82,7 @@ public class ChatHub : Hub
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == chatGuid);
 
-        if (chat != null && chat.Type != ChatType.Direct)
+        if (chat != null && chat.Type != ChatType.Direct && chat.AutoModerationEnabled)
         {
             var moderation = await _moderation.EvaluateAsync(content);
             if (moderation.IsUnwanted)
