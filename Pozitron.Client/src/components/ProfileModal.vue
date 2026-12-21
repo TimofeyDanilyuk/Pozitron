@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from '../store/auth';
-import { useTheme } from '../composables/useTheme';
+import { useTheme, ACCENT_PRESETS, SURFACE_PRESETS } from '../composables/useTheme';
 import { useSound } from '../composables/useSound';
 import { useToast } from '../composables/useToast';
 import {
@@ -41,7 +41,18 @@ const emit = defineEmits<{
 }>();
 
 const auth = useAuthStore();
-const { isDark, toggleTheme } = useTheme();
+const {
+  isDark,
+  accentId,
+  customAccent,
+  surfaceId,
+  isCustomTheme,
+  setDark,
+  setAccent,
+  setCustomAccent,
+  setSurface,
+  resetTheme
+} = useTheme();
 const { soundEnabled, toggleSound } = useSound();
 const { showToast } = useToast();
 
@@ -356,7 +367,7 @@ const submitPasswordChange = async () => {
               Пароль должен быть от 8 символов и содержать заглавные буквы, цифры или спецсимволы.
             </p>
 
-            <p v-if="passwordError" class="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+            <p v-if="passwordError" class="text-xs text-(--danger) bg-(--danger-subtle) border border-(--danger-border) rounded-lg px-3 py-2">
               {{ passwordError }}
             </p>
 
@@ -368,6 +379,123 @@ const submitPasswordChange = async () => {
 
           <!-- ВКЛАДКА НАСТРОЕК -->
           <div v-else class="space-y-4">
+            <!-- Оформление -->
+            <div class="surface-subtle border border-(--border-hairline) rounded-xl p-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold text-(--text-ink)">Оформление</p>
+                <button v-if="isCustomTheme" @click="resetTheme"
+                        class="text-[11px] font-medium text-(--chat-accent) hover:underline">
+                  Сбросить
+                </button>
+              </div>
+
+              <!-- Живое превью чата -->
+              <div class="rounded-lg bg-(--canvas-bg) border border-(--border-hairline) p-2.5 space-y-1.5">
+                <div class="flex justify-start">
+                  <div class="px-2.5 py-1.5 rounded-lg rounded-bl-xs bg-(--sheet-bg) border border-(--border-hairline) text-[11px] text-(--text-ink) max-w-[80%]">
+                    Привет! Как новая тема?
+                  </div>
+                </div>
+                <div class="flex justify-end">
+                  <div class="px-2.5 py-1.5 rounded-lg rounded-br-xs bg-(--own-msg-bg) border border-(--chat-accent)/25 text-[11px] text-(--text-ink) flex items-end gap-1.5 max-w-[80%]">
+                    <span>Смотрится чисто</span>
+                    <svg viewBox="0 0 24 24" class="w-3.5 h-3 fill-none stroke-(--chat-accent) stroke-2 shrink-0 mb-px">
+                      <path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Режим Светлая / Тёмная -->
+              <div class="grid grid-cols-2 gap-1 p-1 rounded-lg bg-(--sheet-bg) border border-(--border-hairline)">
+                <button type="button" @click="setDark(false)"
+                        :class="[
+                          'py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors',
+                          !isDark ? 'bg-(--sheet-subtle) text-(--text-ink) border border-(--border-hairline)' : 'text-(--text-muted) hover:text-(--text-ink)'
+                        ]">
+                  <Sun class="w-3.5 h-3.5" />
+                  <span>Светлая</span>
+                </button>
+                <button type="button" @click="setDark(true)"
+                        :class="[
+                          'py-1.5 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors',
+                          isDark ? 'bg-(--sheet-subtle) text-(--text-ink) border border-(--border-hairline)' : 'text-(--text-muted) hover:text-(--text-ink)'
+                        ]">
+                  <Moon class="w-3.5 h-3.5" />
+                  <span>Тёмная</span>
+                </button>
+              </div>
+
+              <!-- Цвет акцента -->
+              <div class="space-y-1.5">
+                <p class="text-[11px] font-medium text-(--text-muted)">Цвет акцента</p>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <button
+                    v-for="preset in ACCENT_PRESETS"
+                    :key="preset.id"
+                    type="button"
+                    :title="preset.label"
+                    @click="setAccent(preset.id)"
+                    :class="[
+                      'w-7 h-7 rounded-full transition-transform hover:scale-105 flex items-center justify-center',
+                      accentId === preset.id ? 'ring-2 ring-(--text-ink) ring-offset-2 ring-offset-(--sheet-subtle)' : ''
+                    ]"
+                    :style="{ backgroundColor: isDark ? preset.dark : preset.light }"
+                  >
+                    <svg v-if="accentId === preset.id" viewBox="0 0 16 16" class="w-3 h-3 fill-white">
+                      <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
+                    </svg>
+                  </button>
+
+                  <label
+                    title="Свой цвет"
+                    :class="[
+                      'w-7 h-7 rounded-full cursor-pointer transition-transform hover:scale-105 flex items-center justify-center border border-(--border-strong) overflow-hidden relative',
+                      accentId === 'custom' ? 'ring-2 ring-(--text-ink) ring-offset-2 ring-offset-(--sheet-subtle)' : 'bg-(--sheet-bg)'
+                    ]"
+                    :style="accentId === 'custom' ? { backgroundColor: customAccent } : undefined"
+                  >
+                    <input
+                      type="color"
+                      :value="customAccent"
+                      @input="setCustomAccent(($event.target as HTMLInputElement).value)"
+                      class="sr-only"
+                    >
+                    <svg v-if="accentId === 'custom'" viewBox="0 0 16 16" class="w-3 h-3 fill-white">
+                      <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
+                    </svg>
+                    <span v-else class="text-xs font-bold text-(--text-secondary) leading-none">+</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Стиль фона -->
+              <div class="space-y-1.5">
+                <p class="text-[11px] font-medium text-(--text-muted)">Стиль фона</p>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button
+                    v-for="s in SURFACE_PRESETS"
+                    :key="s.id"
+                    type="button"
+                    @click="setSurface(s.id)"
+                    :class="[
+                      'py-1.5 px-2 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-center gap-1.5 border',
+                      surfaceId === s.id
+                        ? 'bg-(--sheet-bg) text-(--text-ink) border-(--chat-accent)'
+                        : 'bg-(--sheet-bg)/60 text-(--text-secondary) border-(--border-hairline) hover:bg-(--sheet-hover)'
+                    ]"
+                  >
+                    <span
+                      class="w-3 h-3 rounded-full border border-(--border-strong) shrink-0"
+                      :style="{ backgroundColor: isDark ? s.dark['--canvas-bg'] : s.light['--canvas-bg'] }"
+                    ></span>
+                    <span class="truncate">{{ isDark ? s.labelDark : s.labelLight }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div class="surface-subtle border border-(--border-hairline) rounded-xl divide-y divide-(--border-hairline)">
               <!-- Звук сообщений -->
               <button @click="toggleSound" class="w-full px-3.5 py-3 flex items-center justify-between text-left hover:bg-(--sheet-hover) transition-colors rounded-t-xl">
@@ -380,21 +508,6 @@ const submitPasswordChange = async () => {
                   </div>
                 </div>
                 <span :class="['w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center', soundEnabled ? 'bg-(--chat-accent) justify-end' : 'bg-(--border-hairline) justify-start']">
-                  <span class="w-4 h-4 rounded-full bg-white"></span>
-                </span>
-              </button>
-
-              <!-- Тема оформления -->
-              <button @click="toggleTheme" class="w-full px-3.5 py-3 flex items-center justify-between text-left hover:bg-(--sheet-hover) transition-colors">
-                <div class="flex items-center gap-3 min-w-0">
-                  <Moon v-if="isDark" class="w-4 h-4 text-(--chat-accent) shrink-0" />
-                  <Sun v-else class="w-4 h-4 text-(--chat-accent) shrink-0" />
-                  <div>
-                    <p class="text-xs font-semibold text-(--text-ink)">Тема оформления</p>
-                    <p class="text-[11px] text-(--text-muted)">{{ isDark ? 'Тёмная' : 'Светлая' }}</p>
-                  </div>
-                </div>
-                <span :class="['w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center', isDark ? 'bg-(--chat-accent) justify-end' : 'bg-(--border-hairline) justify-start']">
                   <span class="w-4 h-4 rounded-full bg-white"></span>
                 </span>
               </button>
@@ -434,7 +547,7 @@ const submitPasswordChange = async () => {
             </div>
 
             <button @click="emit('logout')"
-                    class="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500 text-xs font-semibold transition-colors">
+                    class="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-(--danger-subtle) hover:opacity-85 text-(--danger) text-xs font-semibold transition-opacity">
               <LogOut class="w-4 h-4" />
               <span>Выйти из аккаунта</span>
             </button>
