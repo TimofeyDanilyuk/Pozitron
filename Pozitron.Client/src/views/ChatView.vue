@@ -78,9 +78,111 @@ const { resolveUrl, getResolvedUrl } = useBlobCache();
 
 const isProfileOpen = ref(false);
 const messageInput = ref('');
+const composerInputRef = ref<HTMLTextAreaElement | null>(null);
 const isDraggingFiles = ref(false);
 let dragCounter = 0;
 let replyNavIndex = -1;
+
+// @упоминания в группах
+const groupMembersByChat = ref<Record<string, Array<{ userId: string; username: string; avatarUrl?: string; emojiPrefix?: string }>>>({});
+const mentionActive = ref(false);
+const mentionQuery = ref('');
+const mentionStart = ref(-1);
+const mentionIndex = ref(0);
+
+const ensureGroupMembers = async (chatId: string) => {
+  if (groupMembersByChat.value[chatId]) return;
+  try {
+    const { data } = await api.get(`/chat/${chatId}/group`);
+    groupMembersByChat.value[chatId] = data.members || [];
+  } catch { /* ignore */ }
+};
+
+const mentionCandidates = computed(() => {
+  if (!mentionActive.value || !chat.activeChat || chat.activeChat.type !== 2) return [];
+  const members = groupMembersByChat.value[chat.activeChat.id] || [];
+  const q = mentionQuery.value.toLowerCase();
+  return members
+    .filter(m => m.userId !== auth.user?.id && (!q || m.username.toLowerCase().includes(q)))
+    .slice(0, 6);
+});
+
+const updateMentionState = () => {
+  if (!chat.activeChat || chat.activeChat.type !== 2) {
+    mentionActive.value = false;
+    return;
+  }
+  const el = composerInputRef.value;
+  const caret = el?.selectionStart ?? messageInput.value.length;
+  const before = messageInput.value.slice(0, caret);
+  const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+  if (match) {
+    mentionActive.value = true;
+    mentionQuery.value = match[1] || '';
+    mentionStart.value = caret - (match[1]?.length ?? 0) - 1;
+    mentionIndex.value = 0;
+  } else {
+    mentionActive.value = false;
+  }
+};
+
+const selectMention = (username: string) => {
+  const el = composerInputRef.value;
+  const caret = el?.selectionStart ?? messageInput.value.length;
+  const before = messageInput.value.slice(0, mentionStart.value);
+  const after = messageInput.value.slice(caret);
+  const inserted = `@${username} `;
+  messageInput.value = `${before}${inserted}${after}`;
+  mentionActive.value = false;
+  nextTick(() => {
+    if (el) {
+      el.focus();
+      const pos = before.length + inserted.length;
+      el.setSelectionRange(pos, pos);
+    }
+  });
+};
+
+// Мини-панель форматирования при выделении текста
+const formatBarVisible = ref(false);
+const updateFormatBar = () => {
+  const el = composerInputRef.value;
+  if (!el) { formatBarVisible.value = false; return; }
+  formatBarVisible.value = el.selectionEnd > el.selectionStart && !mentionActive.value;
+};
+
+const wrapSelection = (mode: 'bold' | 'code' | 'block') => {
+  const el = composerInputRef.value;
+  if (!el) return;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  if (end <= start) return;
+  const selected = messageInput.value.slice(start, end);
+  const wrapped = mode === 'bold'
+    ? `**${selected}**`
+    : mode === 'code'
+      ? `\`${selected}\``
+      : `\`\`\`\n${selected}\n\`\`\``;
+  messageInput.value = messageInput.value.slice(0, start) + wrapped + messageInput.value.slice(end);
+  formatBarVisible.value = false;
+  nextTick(() => {
+    el.focus();
+    const pos = start + wrapped.length;
+    el.setSelectionRange(pos, pos);
+  });
+};
+
+// Счётчик непрочитанного во вкладке браузера
+watch(
+  () => {
+    const all = [...chat.contactChats, ...chat.otherChats];
+    return all.reduce((sum, c) => sum + (mutedChats.value.has(c.id) ? 0 : (c.unreadCount || 0)), 0);
+  },
+  (total) => {
+    document.title = total > 0 ? `(${total > 99 ? '99+' : total}) Pozitron` : 'Pozitron';
+  },
+  { immediate: true }
+);
 
 watch(() => chat.moderationNotice, (notice) => {
   if (notice?.originalText && chat.activeChat?.id === notice.chatId && !messageInput.value.trim()) {
@@ -90,10 +192,13 @@ watch(() => chat.moderationNotice, (notice) => {
 
 watch(() => chat.activeChat?.id, (newId) => {
   replyNavIndex = -1;
+  mentionActive.value = false;
+  formatBarVisible.value = false;
   if (!newId) {
     messageInput.value = '';
     return;
   }
+  if (chat.activeChat?.type === 2) ensureGroupMembers(newId);
   if (!editingMessage.value) {
     messageInput.value = chat.drafts[newId] || '';
   }
@@ -399,6 +504,8 @@ const cancelEditing = () => {
 
 let lastTypingSent = 0;
 const onMessageInputTyping = () => {
+  updateMentionState();
+  updateFormatBar();
   if (!chat.activeChat || editingMessage.value) return;
   const now = Date.now();
   if (now - lastTypingSent > 1500) {
@@ -412,7 +519,22 @@ const onCopyFromMenu = async () => {
   const text = contextMenu.value.msg.content || '';
   closeContextMenu();
   if (text) {
-    try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Скопировано', 'success', 2000);
+    } catch { /* ignore */ }
+  }
+};
+
+const onCopyMessageLink = async () => {
+  if (!contextMenu.value || !chat.activeChat) return;
+  const url = `${window.location.origin}/chat?c=${chat.activeChat.id}&m=${contextMenu.value.msg.id}`;
+  closeContextMenu();
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Ссылка на сообщение скопирована', 'success', 2200);
+  } catch {
+    showToast('Не удалось скопировать ссылку', 'error');
   }
 };
 
@@ -664,6 +786,15 @@ onMounted(async () => {
   initTheme();
   await chat.connect();
   await chat.loadChats();
+  const qChatId = typeof route.query.c === 'string' ? route.query.c : '';
+  const qMsgId = typeof route.query.m === 'string' ? route.query.m : '';
+  if (qChatId) {
+    const target = chat.chats.find(c => c.id === qChatId);
+    if (target) {
+      await openChat(target);
+      if (qMsgId) nextTick(() => scrollToMessage(qMsgId));
+    }
+  }
   const inviteCode = (typeof route.params.code === 'string' && route.params.code)
     || sessionStorage.getItem('pendingInviteCode');
   if (inviteCode) {
@@ -750,18 +881,34 @@ const sendMessage = async () => {
   }
   if (!messageInput.value.trim() && pendingFiles.value.length === 0) return;
   const filesToSend = [...pendingFiles.value];
+  const captionText = messageInput.value.trim();
   if (filesToSend.length > 0) {
     uploadingAttachment.value = true;
     try {
       const prepared = await Promise.all(filesToSend.map(item => compressChatImage(item.file)));
-      await Promise.all(prepared.map(file => chat.uploadAttachment(file)));
+      for (let i = 0; i < prepared.length; i++) {
+        const isFirst = i === 0;
+        await chat.uploadAttachment(prepared[i]!, undefined, isFirst ? captionText : undefined);
+      }
       filesToSend.forEach(item => URL.revokeObjectURL(item.previewUrl));
       pendingFiles.value = [];
-    } catch {
-      showToast('Ошибка при загрузке файла', 'error');
+      if (captionText) {
+        messageInput.value = '';
+        if (chat.activeChat) {
+          chat.setDraft(chat.activeChat.id, '');
+          chat.sendActivity(chat.activeChat.id, 'idle');
+        }
+      }
+      formatBarVisible.value = false;
+      mentionActive.value = false;
+    } catch (e: any) {
+      const msg = typeof e?.response?.data === 'string' ? e.response.data : 'Ошибка при загрузке файла';
+      showToast(msg, 'error');
     } finally {
       uploadingAttachment.value = false;
     }
+    scrollToBottom();
+    return;
   }
   if (messageInput.value.trim()) {
     const text = messageInput.value;
@@ -770,12 +917,37 @@ const sendMessage = async () => {
       chat.setDraft(chat.activeChat.id, '');
       chat.sendActivity(chat.activeChat.id, 'idle');
     }
+    formatBarVisible.value = false;
+    mentionActive.value = false;
     await chat.sendMessage(text);
   }
   replyNavIndex = -1;
   scrollToBottom();
 };
 const handleKeydown = (e: KeyboardEvent) => {
+  if (mentionActive.value && mentionCandidates.value.length > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      mentionIndex.value = (mentionIndex.value + 1) % mentionCandidates.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      mentionIndex.value = (mentionIndex.value - 1 + mentionCandidates.value.length) % mentionCandidates.value.length;
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      const target = mentionCandidates.value[mentionIndex.value];
+      if (target) selectMention(target.username);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      mentionActive.value = false;
+      return;
+    }
+  }
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     sendMessage();
@@ -1501,12 +1673,48 @@ const requestNotificationPermission = async () => {
             </button>
           </div>
 
+          <!-- @упоминания в группах -->
+          <div v-if="mentionActive && mentionCandidates.length > 0"
+               class="mb-2 surface-sheet border border-(--border-strong) rounded-xl shadow-(--shadow-float) overflow-hidden max-h-48 overflow-y-auto thin-scroll">
+            <button
+              v-for="(m, idx) in mentionCandidates"
+              :key="m.userId"
+              type="button"
+              @mousedown.prevent="selectMention(m.username)"
+              :class="['w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors',
+                idx === mentionIndex ? 'bg-(--chat-accent)/15 text-(--chat-accent)' : 'hover:bg-(--sheet-hover) text-(--text-ink)']"
+            >
+              <img v-if="m.avatarUrl" :src="m.avatarUrl" class="w-6 h-6 rounded-md object-cover shrink-0">
+              <div v-else class="w-6 h-6 rounded-md bg-(--chat-accent) text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                {{ m.username[0]?.toUpperCase() }}
+              </div>
+              <span class="font-medium truncate">{{ m.emojiPrefix }} @{{ m.username }}</span>
+            </button>
+          </div>
+
+          <!-- Мини-панель форматирования при выделении -->
+          <div v-if="!isRecording && formatBarVisible"
+               class="mb-2 inline-flex items-center gap-1 surface-sheet border border-(--border-strong) rounded-lg shadow-(--shadow-float) p-1">
+            <button type="button" @mousedown.prevent="wrapSelection('bold')"
+                    class="px-2 py-1 rounded text-xs font-bold hover:bg-(--sheet-hover) text-(--text-ink)">
+              Жирный
+            </button>
+            <button type="button" @mousedown.prevent="wrapSelection('code')"
+                    class="px-2 py-1 rounded text-xs font-mono hover:bg-(--sheet-hover) text-(--text-ink)">
+              Код
+            </button>
+            <button type="button" @mousedown.prevent="wrapSelection('block')"
+                    class="px-2 py-1 rounded text-xs font-mono hover:bg-(--sheet-hover) text-(--text-ink)">
+              Блок
+            </button>
+          </div>
+
           <!-- Обычный режим ввода -->
           <div v-if="!isRecording"
                :class="['surface-composer flex items-end gap-1.5 p-1.5 rounded-xl transition-colors',
                  chat.moderationNotice && chat.activeChat && chat.moderationNotice.chatId === chat.activeChat.id ? 'border-(--danger-border)!' : '']">
             <button @click="triggerAttachmentInput" :disabled="!chat.activeChat || uploadingAttachment"
-                    :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5', !chat.activeChat ? 'opacity-40 cursor-not-allowed' : 'hover:bg-(--sheet-hover) text-(--text-secondary)']">
+                    :class="['w-10 h-10 flex items-center justify-center rounded-lg transition-colors shrink-0 self-end', !chat.activeChat ? 'opacity-40 cursor-not-allowed' : 'hover:bg-(--sheet-hover) text-(--text-secondary)']">
               <div v-if="uploadingAttachment" class="w-5 h-5 flex items-center justify-center">
                 <div class="w-3.5 h-3.5 rounded-sm bg-(--chat-accent) animate-pulse"></div>
               </div>
@@ -1515,31 +1723,33 @@ const requestNotificationPermission = async () => {
             <input id="attachmentInput" type="file" multiple class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.md,.json,.zip,.rar,.7z,.xml" @change="onAttachmentSelected">
 
             <button @click.stop="handleToggleStickerPicker" :disabled="!chat.activeChat"
-                    :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5',
+                    :class="['w-10 h-10 flex items-center justify-center rounded-lg transition-colors shrink-0 self-end',
                       isStickerPickerOpen ? 'bg-(--chat-accent)/20 text-(--chat-accent)' : 'hover:bg-(--sheet-hover) text-(--text-secondary)',
                       !chat.activeChat ? 'opacity-40 cursor-not-allowed' : '']">
               <Sticker class="w-5 h-5" />
             </button>
 
             <button @click.stop="isChatEmojiPickerOpen = !isChatEmojiPickerOpen; isStickerPickerOpen = false"
-                    :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5',
+                    :class="['w-10 h-10 flex items-center justify-center rounded-lg transition-colors shrink-0 self-end',
                       isChatEmojiPickerOpen ? 'bg-(--chat-accent)/20 text-(--chat-accent)' : 'hover:bg-(--sheet-hover) text-(--text-secondary)']">
               <Smile class="w-5 h-5" />
             </button>
 
-            <textarea v-model="messageInput" @input="onMessageInputTyping" @keydown="handleKeydown" @paste="onComposerPaste"
-                      :placeholder="chat.activeChat ? 'Сообщение...' : 'Выберите чат...'"
+            <textarea ref="composerInputRef" v-model="messageInput"
+                      @input="onMessageInputTyping" @keydown="handleKeydown" @paste="onComposerPaste"
+                      @select="updateFormatBar" @mouseup="updateFormatBar" @keyup="updateFormatBar" @blur="formatBarVisible = false"
+                      :placeholder="chat.activeChat ? (pendingFiles.length > 0 ? 'Подпись к вложению...' : 'Сообщение...') : 'Выберите чат...'"
                       :disabled="!chat.activeChat" rows="1"
-                      class="flex-1 min-w-0 bg-transparent border-none px-2 py-2 outline-none text-sm leading-tight placeholder:text-(--text-muted) placeholder:truncate select-text disabled:opacity-40 resize-none max-h-32 overflow-y-auto thin-scroll text-(--text-ink)"
+                      class="flex-1 min-w-0 min-h-10 bg-transparent border-none px-2 py-2.5 outline-none text-sm leading-5 placeholder:text-(--text-muted) placeholder:truncate select-text disabled:opacity-40 resize-none max-h-32 overflow-y-auto thin-scroll text-(--text-ink)"
                       style="field-sizing: content;"></textarea>
 
             <button v-if="messageInput.trim() || pendingFiles.length > 0" @click="sendMessage" :disabled="!chat.activeChat || uploadingAttachment"
-                    class="bg-(--chat-accent) hover:opacity-90 text-white p-2.5 rounded-lg transition-opacity shrink-0 self-end disabled:opacity-50">
+                    class="w-10 h-10 flex items-center justify-center bg-(--chat-accent) hover:opacity-90 text-white rounded-lg transition-opacity shrink-0 self-end disabled:opacity-50">
               <Send class="w-5 h-5" />
             </button>
 
             <button v-else-if="chat.activeChat" @click="handleToggleRecording"
-                    class="bg-(--chat-accent) hover:opacity-90 p-2.5 rounded-lg text-white transition-opacity shrink-0 self-end">
+                    class="w-10 h-10 flex items-center justify-center bg-(--chat-accent) hover:opacity-90 rounded-lg text-white transition-opacity shrink-0 self-end">
               <Mic class="w-5 h-5" />
             </button>
           </div>
@@ -1654,6 +1864,10 @@ const requestNotificationPermission = async () => {
               <Copy class="w-4 h-4 shrink-0" />
               Копировать
             </button>
+            <button @click="onCopyMessageLink" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors border-t border-(--border-hairline)">
+              <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Копировать ссылку
+            </button>
             <button v-if="contextMenu.msg.userId === auth.user?.id && contextMenu.msg.type === 'Text'" @click="onEditFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors border-t border-(--border-hairline)">
               <Pencil class="w-4 h-4 shrink-0" />
               Изменить
@@ -1695,6 +1909,10 @@ const requestNotificationPermission = async () => {
             <button @click="onCopyFromMenu" v-if="contextMenu.msg.content" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors border-t border-(--border-hairline)">
               <Copy class="w-4 h-4 shrink-0" />
               Копировать
+            </button>
+            <button @click="onCopyMessageLink" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors border-t border-(--border-hairline)">
+              <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Копировать ссылку
             </button>
             <button v-if="contextMenu.msg.userId === auth.user?.id && contextMenu.msg.type === 'Text'" @click="onEditFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors border-t border-(--border-hairline)">
               <Pencil class="w-4 h-4 shrink-0" />

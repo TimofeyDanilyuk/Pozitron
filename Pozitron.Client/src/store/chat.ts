@@ -479,11 +479,14 @@ export const useChatStore = defineStore('chat', {
       if (chat) await this.openChat(chat);
     },
 
-    async uploadAttachment(file: File, targetChatId?: string) {
+    async uploadAttachment(file: File, targetChatId?: string, caption?: string) {
       const chatId = targetChatId || this.activeChat?.id;
       if (!chatId) return;
       const formData = new FormData();
       formData.append('file', file);
+      if (caption && caption.trim()) {
+        formData.append('caption', caption.trim());
+      }
       if (this.replyingTo) {
         formData.append('replyToMessageId', this.replyingTo.id);
       }

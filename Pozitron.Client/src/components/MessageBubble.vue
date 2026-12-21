@@ -61,33 +61,69 @@ const forwardedData = computed(() => {
     </div>
 
     <!-- Изображение -->
-    <div v-else-if="msg.type === 'Image' && msg.attachmentUrl" class="relative inline-block">
-      <img v-if="getResolvedUrl(msg.attachmentUrl)"
-           :src="getResolvedUrl(msg.attachmentUrl)"
-           class="max-w-xs rounded-xl object-cover cursor-pointer border border-hairline"
-           draggable="false" oncontextmenu="return false"
-           @click="openMedia(getResolvedUrl(msg.attachmentUrl), 'Image')">
-      <div v-else class="w-48 h-32 rounded-xl surface-subtle animate-pulse"></div>
-      <span v-if="isOwn" class="absolute bottom-1.5 right-1.5 bg-black/55 rounded-full px-1 py-0.5" style="color: var(--chat-accent)">
-        <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-white/80 stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </span>
+    <div v-else-if="msg.type === 'Image' && msg.attachmentUrl"
+         :class="['relative inline-block overflow-hidden', msg.content && msg.content !== 'Изображение' ? 'rounded-xl border max-w-xs' : '']"
+         :style="msg.content && msg.content !== 'Изображение' ? (isOwn ? {
+           background: 'var(--own-msg-bg)',
+           borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
+           color: 'var(--text-ink)'
+         } : {
+           background: 'var(--sheet-subtle)',
+           borderColor: 'var(--border-hairline)',
+           color: 'var(--text-ink)'
+         }) : undefined">
+      <div class="relative">
+        <img v-if="getResolvedUrl(msg.attachmentUrl)"
+             :src="getResolvedUrl(msg.attachmentUrl)"
+             :class="['max-w-xs object-cover cursor-pointer block', msg.content && msg.content !== 'Изображение' ? 'w-full' : 'rounded-xl border border-hairline']"
+             draggable="false" oncontextmenu="return false"
+             @click="openMedia(getResolvedUrl(msg.attachmentUrl), 'Image')">
+        <div v-else class="w-48 h-32 surface-subtle animate-pulse" :class="msg.content && msg.content !== 'Изображение' ? '' : 'rounded-xl'"></div>
+        <span v-if="isOwn && !(msg.content && msg.content !== 'Изображение')" class="absolute bottom-1.5 right-1.5 bg-black/55 rounded-full px-1 py-0.5" style="color: var(--chat-accent)">
+          <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-white/80 stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
+      <div v-if="msg.content && msg.content !== 'Изображение'" class="px-3 py-2 text-sm flex items-end justify-between gap-2">
+        <div class="min-w-0 wrap-break-word"><FormattedText :text="msg.content" /></div>
+        <span v-if="isOwn" class="inline-flex items-center shrink-0 opacity-90" style="color: var(--chat-accent)">
+          <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-current stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
     </div>
 
     <!-- Видео -->
-    <div v-else-if="msg.type === 'Video' && msg.attachmentUrl" class="relative inline-block">
+    <div v-else-if="msg.type === 'Video' && msg.attachmentUrl"
+         :class="['relative inline-block overflow-hidden', msg.content && msg.content !== 'Видео' ? 'rounded-xl border max-w-xs' : '']"
+         :style="msg.content && msg.content !== 'Видео' ? (isOwn ? {
+           background: 'var(--own-msg-bg)',
+           borderColor: 'rgba(var(--chat-accent-rgb), 0.25)',
+           color: 'var(--text-ink)'
+         } : {
+           background: 'var(--sheet-subtle)',
+           borderColor: 'var(--border-hairline)',
+           color: 'var(--text-ink)'
+         }) : undefined">
       <div v-if="getResolvedUrl(msg.attachmentUrl)"
            class="relative max-w-xs cursor-pointer group"
            @click="openMedia(getResolvedUrl(msg.attachmentUrl), 'Video')">
         <video :src="getResolvedUrl(msg.attachmentUrl)"
-               class="max-w-xs rounded-xl pointer-events-none border border-hairline"></video>
-        <div class="absolute inset-0 flex items-center justify-center rounded-xl bg-black/35 group-hover:bg-black/45 transition-colors">
+               :class="['max-w-xs pointer-events-none block', msg.content && msg.content !== 'Видео' ? 'w-full' : 'rounded-xl border border-hairline']"></video>
+        <div :class="['absolute inset-0 flex items-center justify-center bg-black/35 group-hover:bg-black/45 transition-colors', msg.content && msg.content !== 'Видео' ? '' : 'rounded-xl']">
           <div class="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center text-white">
             <svg viewBox="0 0 24 24" class="w-5 h-5 fill-white ml-0.5"><path d="M8 5v14l11-7z"/></svg>
           </div>
         </div>
       </div>
-      <div v-else class="w-48 h-32 rounded-xl surface-subtle animate-pulse"></div>
+      <div v-else class="w-48 h-32 surface-subtle animate-pulse" :class="msg.content && msg.content !== 'Видео' ? '' : 'rounded-xl'"></div>
+      <div v-if="msg.content && msg.content !== 'Видео'" class="px-3 py-2 text-sm flex items-end justify-between gap-2">
+        <div class="min-w-0 wrap-break-word"><FormattedText :text="msg.content" /></div>
+        <span v-if="isOwn" class="inline-flex items-center shrink-0 opacity-90" style="color: var(--chat-accent)">
+          <svg v-if="!msg.isRead" viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-none stroke-current stroke-2"><path d="M4 12L9 17L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg v-else viewBox="0 0 24 24" class="w-4 h-3.5 fill-none stroke-current stroke-2"><path d="M2 12L7 17L18 6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12L13 17L24 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
     </div>
 
     <!-- Голосовое -->

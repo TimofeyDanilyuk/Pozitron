@@ -34,6 +34,7 @@ interface ModerationLogItem {
   category: string;
   score: number;
   reason: string;
+  isFalsePositive?: boolean;
   createdAt: string;
 }
 
@@ -220,6 +221,39 @@ const toggleModerationLogs = async () => {
   }
 };
 
+const togglingLogId = ref<string | null>(null);
+const onToggleFalsePositive = async (item: ModerationLogItem) => {
+  if (!props.group || togglingLogId.value) return;
+  togglingLogId.value = item.id;
+  try {
+    const { data } = await api.post(`/chat/${props.group.id}/moderation/logs/${item.id}/false-positive`);
+    item.isFalsePositive = data.isFalsePositive;
+    showToast(
+      data.isFalsePositive ? 'Отмечено как ложное срабатывание' : 'Отметка снята',
+      'info'
+    );
+  } catch {
+    showToast('Не удалось обновить запись', 'error');
+  } finally {
+    togglingLogId.value = null;
+  }
+};
+
+const onExportModerationCsv = async () => {
+  if (!props.group) return;
+  try {
+    const res = await api.get(`/chat/${props.group.id}/moderation/logs/export`, { responseType: 'blob' });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `moderation_${props.group.id.slice(0, 8)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch {
+    showToast('Не удалось экспортировать журнал', 'error');
+  }
+};
+
 const formatLogTime = (iso: string) => {
   const d = new Date(iso);
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -379,10 +413,17 @@ const roleLabel = (role: number) =>
             </div>
 
             <div v-if="isAdmin" class="pt-1">
-              <button @click="toggleModerationLogs"
-                      class="text-xs font-medium text-(--chat-accent) hover:underline">
-                {{ logsOpen ? 'Скрыть журнал модерации' : 'Журнал модерации' }}
-              </button>
+              <div class="flex items-center justify-between gap-2">
+                <button @click="toggleModerationLogs"
+                        class="text-xs font-medium text-(--chat-accent) hover:underline">
+                  {{ logsOpen ? 'Скрыть журнал модерации' : 'Журнал модерации' }}
+                </button>
+                <button v-if="logsOpen && moderationLogs.length > 0"
+                        @click="onExportModerationCsv"
+                        class="text-[11px] font-medium text-(--text-secondary) hover:text-(--text-ink) hover:underline">
+                  Экспорт CSV
+                </button>
+              </div>
 
               <div v-if="logsOpen" class="mt-2 space-y-1.5 max-h-48 overflow-y-auto thin-scroll">
                 <div v-if="logsLoading" class="text-xs text-(--text-muted) py-2 text-center">
@@ -400,6 +441,20 @@ const roleLabel = (role: number) =>
                     </span>
                   </div>
                   <p class="text-(--text-secondary) wrap-break-word">{{ item.contentPreview }}</p>
+                  <div class="flex items-center justify-end pt-0.5">
+                    <button
+                      @click="onToggleFalsePositive(item)"
+                      :disabled="togglingLogId === item.id"
+                      :class="[
+                        'text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors disabled:opacity-50',
+                        item.isFalsePositive
+                          ? 'bg-(--chat-accent)/15 border-(--chat-accent)/35 text-(--chat-accent)'
+                          : 'surface-subtle border-(--border-hairline) text-(--text-muted) hover:text-(--text-ink)'
+                      ]"
+                    >
+                      {{ item.isFalsePositive ? 'Отмечено ложным' : 'Ложное срабатывание' }}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
