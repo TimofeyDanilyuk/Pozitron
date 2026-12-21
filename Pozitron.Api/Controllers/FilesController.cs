@@ -46,8 +46,12 @@ public class FilesController : ControllerBase
         if (!System.IO.File.Exists(filePath))
             return NotFound();
 
+        Response.Headers.XContentTypeOptions = "nosniff";
         var contentType = GetContentType(safeFilename);
         var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        if (contentType == "application/octet-stream")
+            return File(stream, contentType, fileDownloadName: safeFilename, enableRangeProcessing: true);
 
         // enableRangeProcessing: true - нужно для перемотки видео
         return File(stream, contentType, enableRangeProcessing: true);

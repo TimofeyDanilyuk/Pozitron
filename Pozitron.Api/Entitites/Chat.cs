@@ -9,6 +9,7 @@ public class Chat
     public bool AutoModerationEnabled { get; set; } = true;
     public double ModerationThreshold { get; set; } = 0.65;
     public bool BlockProfanity { get; set; } = false;
+    public string? InviteCode { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<ChatMember> Members { get; set; } = new();

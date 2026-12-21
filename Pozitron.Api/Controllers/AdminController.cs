@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Pozitron.Api.Data;
 using Pozitron.Api.Entitites;
+using Pozitron.Api.Hubs;
 using BC = BCrypt.Net.BCrypt;
 
 namespace Pozitron.Api.Controllers;
@@ -14,8 +16,13 @@ namespace Pozitron.Api.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IHubContext<ChatHub> _hub;
 
-    public AdminController(AppDbContext context) => _context = context;
+    public AdminController(AppDbContext context, IHubContext<ChatHub> hub)
+    {
+        _context = context;
+        _hub = hub;
+    }
 
     private bool IsAdmin => User.IsInRole("Admin");
 
@@ -80,6 +87,12 @@ public class AdminController : ControllerBase
 
         user.IsBanned = !user.IsBanned;
         await _context.SaveChangesAsync();
+
+        if (user.IsBanned && ChatHub.OnlineUsers.TryRemove(userId.ToString(), out var connId))
+        {
+            await _hub.Clients.Client(connId).SendAsync("ForceLogout", "Ваш аккаунт заблокирован.");
+        }
+
         return Ok(new { isBanned = user.IsBanned });
     }
 

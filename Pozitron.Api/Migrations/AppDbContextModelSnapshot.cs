@@ -62,6 +62,9 @@ namespace Pozitron.Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("InviteCode")
+                        .HasColumnType("text");
+
                     b.Property<double>("ModerationThreshold")
                         .HasColumnType("double precision");
 
@@ -315,6 +318,9 @@ namespace Pozitron.Api.Migrations
 
                     b.Property<bool>("IsBanned")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("LastSeenVersion")
                         .HasColumnType("text");

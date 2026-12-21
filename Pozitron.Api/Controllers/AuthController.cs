@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Pozitron.Api.Data;
@@ -77,6 +78,7 @@ namespace Pozitron.Api.Controllers
             return Ok(new { message = "Регистрация успешна!", userId = user.Id });
         }
 
+        [EnableRateLimiting("auth")]
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest request)
         {
@@ -97,6 +99,7 @@ namespace Pozitron.Api.Controllers
             });
         }
 
+        [EnableRateLimiting("auth")]
         [HttpGet("question/{username}")]
         public async Task<IActionResult> GetQuestion(string username)
         {
@@ -108,17 +111,19 @@ namespace Pozitron.Api.Controllers
             return Ok(new { question = user.SecurityQuestion });
         }
 
+        [EnableRateLimiting("auth")]
         [HttpPost("recover")]
         public async Task<IActionResult> Recover([FromBody] RecoverRequest request)
         {
+            const string genericError = "Не удалось восстановить пароль. Проверьте введённые данные.";
             var user = await _context.Users.FirstOrDefaultAsync(u => u.Username == request.Username);
-            if (user == null) return NotFound("Пользователь не найден.");
+            if (user == null) return BadRequest(genericError);
 
             if (string.IsNullOrEmpty(user.SecurityAnswerHash))
-                return BadRequest("У этого пользователя не задан секретный вопрос.");
+                return BadRequest(genericError);
 
             if (!BC.Verify(request.SecurityAnswer.ToLower().Trim(), user.SecurityAnswerHash))
-                return BadRequest("Неверный ответ на секретный вопрос.");
+                return BadRequest(genericError);
 
             // Валидация нового пароля
             var passwordError = ValidatePassword(request.NewPassword);

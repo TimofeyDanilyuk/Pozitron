@@ -17,13 +17,20 @@ public class ChatController : ControllerBase
     private readonly IHubContext<ChatHub> _hub;
     private readonly IWebHostEnvironment _environment;
     private readonly WebPushService _push;
+    private readonly IMessageModerationService _moderation;
 
-    public ChatController(AppDbContext context, IHubContext<ChatHub> hub, IWebHostEnvironment environment, WebPushService push)
+    public ChatController(
+        AppDbContext context,
+        IHubContext<ChatHub> hub,
+        IWebHostEnvironment environment,
+        WebPushService push,
+        IMessageModerationService moderation)
     {
         _context = context;
         _hub = hub;
         _environment = environment;
         _push = push;
+        _moderation = moderation;
     }
 
     private Guid CurrentUserId =>
@@ -55,6 +62,10 @@ public class ChatController : ControllerBase
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
+                    .FirstOrDefault(),
+                LastMessageAt = cm.Chat.Messages
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => (DateTime?)m.SentAt)
                     .FirstOrDefault()
             })
             .ToListAsync();
@@ -95,6 +106,14 @@ public class ChatController : ControllerBase
                 LastMessage = cm.Chat.Messages
                     .OrderByDescending(m => m.SentAt)
                     .Select(m => m.Content)
+                    .FirstOrDefault(),
+                LastMessageAt = cm.Chat.Messages
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => (DateTime?)m.SentAt)
+                    .FirstOrDefault(),
+                OtherUserLastSeenAt = cm.Chat.Members
+                    .Where(m => m.UserId != userId)
+                    .Select(m => m.User!.LastSeenAt)
                     .FirstOrDefault()
             })
             .ToListAsync();
@@ -111,6 +130,8 @@ public class ChatController : ControllerBase
             MemberCount = 2,
             PinnedMessage = r.PinnedMessage,
             LastMessage = r.LastMessage,
+            LastMessageAt = r.LastMessageAt,
+            OtherUserLastSeenAt = r.OtherUserLastSeenAt,
             OtherUserId = r.OtherUserId == Guid.Empty ? null : r.OtherUserId,
             IsContact = r.OtherUserId != Guid.Empty && contactIds.Contains(r.OtherUserId)
         });
@@ -121,6 +142,11 @@ public class ChatController : ControllerBase
     [HttpGet("{chatId}/messages")]
     public async Task<IActionResult> GetMessages(Guid chatId, [FromQuery] int skip = 0, [FromQuery] int take = 200)
     {
+        var userId = CurrentUserId;
+        var isMember = await _context.ChatMembers
+            .AnyAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (!isMember) return Forbid();
+
         var messages = await _context.Messages
             .AsNoTracking()
             .Where(m => m.ChatId == chatId)
@@ -291,7 +317,35 @@ public class ChatController : ControllerBase
         if (message.UserId != userId) return Forbid();
         if (message.Type != MessageType.Text) return BadRequest("Редактировать можно только текстовые сообщения");
 
-        message.Content = req.Content.Trim();
+        var newContent = req.Content.Trim();
+        var chat = await _context.Chats.AsNoTracking().FirstOrDefaultAsync(c => c.Id == chatId);
+        if (chat != null && chat.Type != ChatType.Direct && chat.AutoModerationEnabled)
+        {
+            var moderation = await _moderation.EvaluateAsync(newContent, chat.ModerationThreshold, chat.BlockProfanity);
+            if (moderation.IsUnwanted)
+            {
+                var username = await _context.Users.AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => u.Username)
+                    .FirstOrDefaultAsync() ?? "unknown";
+                var preview = newContent.Length > 160 ? newContent[..160] + "…" : newContent;
+                _context.ModerationLogs.Add(new ModerationLog
+                {
+                    ChatId = chatId,
+                    UserId = userId,
+                    Username = username,
+                    ContentPreview = preview,
+                    Category = moderation.Category,
+                    Score = moderation.Score,
+                    Reason = moderation.Reason,
+                    CreatedAt = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
+                return BadRequest($"Сообщение отклонено: {moderation.Reason} (риск {moderation.Score:0.00})");
+            }
+        }
+
+        message.Content = newContent;
         message.EditedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
@@ -475,6 +529,7 @@ public class ChatController : ControllerBase
             autoModerationEnabled = chat.AutoModerationEnabled,
             moderationThreshold = chat.ModerationThreshold,
             blockProfanity = chat.BlockProfanity,
+            inviteCode = chat.InviteCode,
             members = chat.Members
                 .OrderByDescending(m => m.Role)
                 .ThenBy(m => m.User!.Username)
@@ -696,6 +751,52 @@ public class ChatController : ControllerBase
         return Ok(logs);
     }
 
+    [HttpPost("{chatId}/invite")]
+    public async Task<IActionResult> GenerateInviteCode(Guid chatId)
+    {
+        var userId = CurrentUserId;
+        var me = await _context.ChatMembers.FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var chat = await _context.Chats.FirstOrDefaultAsync(c => c.Id == chatId && c.Type == ChatType.Group);
+        if (chat == null) return NotFound();
+
+        var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(8);
+        chat.InviteCode = Convert.ToBase64String(bytes)
+            .Replace("+", "-").Replace("/", "_").TrimEnd('=')[..10];
+        await _context.SaveChangesAsync();
+
+        return Ok(new { inviteCode = chat.InviteCode });
+    }
+
+    [HttpPost("join/{inviteCode}")]
+    public async Task<IActionResult> JoinByInviteCode(string inviteCode)
+    {
+        if (string.IsNullOrWhiteSpace(inviteCode)) return BadRequest("Некорректный код приглашения");
+
+        var userId = CurrentUserId;
+        var chat = await _context.Chats.FirstOrDefaultAsync(c => c.Type == ChatType.Group && c.InviteCode == inviteCode);
+        if (chat == null) return NotFound("Ссылка-приглашение недействительна или устарела");
+
+        var exists = await _context.ChatMembers.AnyAsync(cm => cm.ChatId == chat.Id && cm.UserId == userId);
+        if (exists) return Ok(new { chatId = chat.Id, alreadyMember = true });
+
+        _context.ChatMembers.Add(new ChatMember
+        {
+            ChatId = chat.Id,
+            UserId = userId,
+            Role = GroupRole.Member
+        });
+
+        var actor = await _context.Users.FindAsync(userId);
+        var actorName = actor?.Username ?? "Пользователь";
+        var sysMsg = AddSystemMessage(chat.Id, userId, $"{actorName} присоединился(ась) по ссылке-приглашению");
+        await _context.SaveChangesAsync();
+        await BroadcastSystemMessageAsync(sysMsg, actor);
+
+        return Ok(new { chatId = chat.Id, alreadyMember = false });
+    }
+
     public record UpdateAutoModerationRequest(bool Enabled, double? Threshold = null, bool? BlockProfanity = null);
 
     [HttpPost("{chatId}/pin")]
@@ -774,6 +875,7 @@ public class ChatController : ControllerBase
 
         return Ok();
     }
+    [RequestSizeLimit(52_428_800)]
     [HttpPost("{chatId}/upload")]
     public async Task<IActionResult> UploadAttachment(Guid chatId, IFormFile file, [FromForm] string? replyToMessageId = null)
     {
@@ -799,6 +901,9 @@ public class ChatController : ControllerBase
 
         if (file.Length > 50 * 1024 * 1024)
             return BadRequest("Файл слишком большой (макс. 50MB)");
+
+        if (!await HasValidMagicBytesAsync(file, ext))
+            return BadRequest("Содержимое файла не соответствует его формату");
 
         var rootPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
             ?? Path.Combine(_environment.WebRootPath ?? Directory.GetCurrentDirectory(), "uploads");
@@ -909,6 +1014,29 @@ public class ChatController : ControllerBase
 
         return Ok(new { message.Id, attachmentUrl, type = messageType.ToString() });
     }
+
+    private static async Task<bool> HasValidMagicBytesAsync(IFormFile file, string ext)
+    {
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".pdf"))
+            return true;
+
+        var header = new byte[12];
+        await using var stream = file.OpenReadStream();
+        var read = await stream.ReadAsync(header.AsMemory(0, header.Length));
+        if (read < 4) return false;
+
+        return ext switch
+        {
+            ".png" => read >= 4 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47,
+            ".jpg" or ".jpeg" => header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".gif" => header[0] == 0x47 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x38,
+            ".webp" => read >= 12
+                && header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46
+                && header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50,
+            ".pdf" => header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46,
+            _ => true
+        };
+    }
 }
 
 public record PinnedMessageDto
@@ -929,6 +1057,8 @@ public record ChatDto
     public int MemberCount { get; set; }
     public PinnedMessageDto? PinnedMessage { get; set; }
     public string? LastMessage { get; set; }
+    public DateTime? LastMessageAt { get; set; }
+    public DateTime? OtherUserLastSeenAt { get; set; }
     public Guid? OtherUserId { get; set; }
     public bool IsContact { get; set; }
 }

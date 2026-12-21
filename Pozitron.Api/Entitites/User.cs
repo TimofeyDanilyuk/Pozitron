@@ -19,6 +19,7 @@ namespace Pozitron.Api.Entitites
         public string? SecurityAnswerHash { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        public DateTime? LastSeenAt { get; set; }
         public string? LastSeenVersion { get; set; }
 
         public List<Message> Messages { get; set; } = new();

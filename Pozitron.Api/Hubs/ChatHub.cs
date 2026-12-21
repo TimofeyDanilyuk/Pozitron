@@ -42,13 +42,40 @@ public class ChatHub : Hub
         if (userId != null)
         {
             OnlineUsers.TryRemove(userId, out _);
+            DateTime? lastSeenAt = null;
+            if (Guid.TryParse(userId, out var userGuid))
+            {
+                var user = await _context.Users.FindAsync(userGuid);
+                if (user != null)
+                {
+                    user.LastSeenAt = DateTime.UtcNow;
+                    lastSeenAt = user.LastSeenAt;
+                    await _context.SaveChangesAsync();
+                }
+            }
             await Clients.All.SendAsync("UserOffline", userId);
+            if (lastSeenAt.HasValue)
+            {
+                await Clients.All.SendAsync("UserLastSeen", new { userId, lastSeenAt });
+            }
         }
         await base.OnDisconnectedAsync(exception);
     }
 
     public async Task JoinChat(string chatId)
     {
+        if (!Guid.TryParse(chatId, out var chatGuid)) return;
+        var idClaim = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(idClaim, out var userId)) return;
+
+        var user = await _context.Users.AsNoTracking().Select(u => new { u.Id, u.IsBanned })
+            .FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null || user.IsBanned) return;
+
+        var isMember = await _context.ChatMembers
+            .AnyAsync(cm => cm.ChatId == chatGuid && cm.UserId == userId);
+        if (!isMember) return;
+
         await Groups.AddToGroupAsync(Context.ConnectionId, chatId);
     }
 
@@ -59,13 +86,19 @@ public class ChatHub : Hub
 
     public async Task SendActivity(string chatId, string activity)
     {
-        var userId = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(chatId, out var chatGuid)) return;
+        var idClaim = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(idClaim, out var userId)) return;
         var username = Context.User?.Identity?.Name ?? "Кто-то";
-        if (string.IsNullOrEmpty(userId)) return;
+
+        var isAllowed = await _context.Users.AsNoTracking().AnyAsync(u => u.Id == userId && !u.IsBanned)
+            && await _context.ChatMembers.AnyAsync(cm => cm.ChatId == chatGuid && cm.UserId == userId);
+        if (!isAllowed) return;
+
         await Clients.OthersInGroup(chatId).SendAsync("UserActivity", new
         {
             chatId,
-            userId,
+            userId = idClaim,
             username,
             activity
         });
@@ -73,11 +106,15 @@ public class ChatHub : Hub
 
     public async Task SendMessage(string chatId, string content, string? replyToMessageId = null)
     {
+        if (!Guid.TryParse(chatId, out var chatGuid)) return;
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);
         var user = await _context.Users.FindAsync(userId);
-        if (user == null) return;
+        if (user == null || user.IsBanned) return;
 
-        var chatGuid = Guid.Parse(chatId);
+        var isMember = await _context.ChatMembers
+            .AnyAsync(cm => cm.ChatId == chatGuid && cm.UserId == userId);
+        if (!isMember) return;
+
         var chat = await _context.Chats
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == chatGuid);
@@ -194,11 +231,16 @@ public class ChatHub : Hub
 
     public async Task SendSticker(string chatId, string stickerId)
     {
+        if (!Guid.TryParse(chatId, out var chatGuid) || !Guid.TryParse(stickerId, out var stickerGuid)) return;
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);
         var user = await _context.Users.FindAsync(userId);
-        if (user == null) return;
+        if (user == null || user.IsBanned) return;
 
-        var sticker = await _context.Stickers.FindAsync(Guid.Parse(stickerId));
+        var isMember = await _context.ChatMembers
+            .AnyAsync(cm => cm.ChatId == chatGuid && cm.UserId == userId);
+        if (!isMember) return;
+
+        var sticker = await _context.Stickers.FindAsync(stickerGuid);
         if (sticker == null) return;
 
         var message = new Message
@@ -234,8 +276,19 @@ public class ChatHub : Hub
 
     public async Task AddReaction(string messageId, string emoji)
     {
+        if (!Guid.TryParse(messageId, out var msgGuid)) return;
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-        var msgGuid = Guid.Parse(messageId);
+
+        var user = await _context.Users.AsNoTracking().Select(u => new { u.Id, u.IsBanned })
+            .FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null || user.IsBanned) return;
+
+        var msg = await _context.Messages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == msgGuid);
+        if (msg == null) return;
+
+        var isMember = await _context.ChatMembers
+            .AnyAsync(cm => cm.ChatId == msg.ChatId && cm.UserId == userId);
+        if (!isMember) return;
 
         // Если уже такая же реакция - удаляем (toggle)
         var existing = await _context.MessageReactions
@@ -270,10 +323,6 @@ public class ChatHub : Hub
             .GroupBy(r => r.Emoji)
             .Select(g => new { emoji = g.Key, count = g.Count(), userIds = g.Select(r => r.UserId).ToList() })
             .ToListAsync();
-
-        // Получаем chatId сообщения
-        var msg = await _context.Messages.FindAsync(msgGuid);
-        if (msg == null) return;
 
         await Clients.Group(msg.ChatId.ToString()).SendAsync("ReactionUpdated", new
         {
