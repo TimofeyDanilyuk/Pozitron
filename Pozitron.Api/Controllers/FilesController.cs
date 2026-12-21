@@ -49,7 +49,7 @@ public class FilesController : ControllerBase
         var contentType = GetContentType(safeFilename);
         var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-        // enableRangeProcessing: true — нужно для перемотки видео
+        // enableRangeProcessing: true - нужно для перемотки видео
         return File(stream, contentType, enableRangeProcessing: true);
     }
 

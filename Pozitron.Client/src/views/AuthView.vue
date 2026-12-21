@@ -43,7 +43,6 @@ const recoverConfirmPassword = ref('');
 const showRecoverPassword = ref(false);
 const successMessage = ref('');
 
-// ===== СЛОЖНОСТЬ ПАРОЛЯ =====
 const calcPasswordScore = (pwd: string): number => {
   let score = 0;
   for (const c of pwd) {
@@ -58,9 +57,9 @@ const calcPasswordScore = (pwd: string): number => {
 const getStrengthMeta = (pwd: string, score: number) => {
   const len = pwd.length;
   if (len === 0) return null;
-  if (len < 8 || score < 8) return { label: 'Очень слабый', level: 1, color: 'bg-red-500', textColor: 'text-red-500 dark:text-red-400' };
-  if (score < 12) return { label: 'Слабый', level: 2, color: 'bg-orange-500', textColor: 'text-orange-500 dark:text-orange-400' };
-  if (score < 15) return { label: 'Средний', level: 3, color: 'bg-amber-500', textColor: 'text-amber-500 dark:text-amber-400' };
+  if (len < 8 || score < 8) return { label: 'Очень слабый', level: 1, color: 'bg-(--danger)', textColor: 'text-(--danger)' };
+  if (score < 12) return { label: 'Слабый', level: 2, color: 'bg-(--warning)', textColor: 'text-(--warning)' };
+  if (score < 15) return { label: 'Средний', level: 3, color: 'bg-(--warning)', textColor: 'text-(--warning)' };
   if (score < 22) return { label: 'Надёжный', level: 4, color: 'bg-(--chat-accent)', textColor: 'text-(--chat-accent)' };
   return { label: 'Отличный', level: 4, color: 'bg-(--chat-accent)', textColor: 'text-(--chat-accent)' };
 };
@@ -182,79 +181,71 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
 </script>
 
 <template>
-  <div class="min-h-screen grid lg:grid-cols-2 bg-(--canvas-bg) text-(--text-ink) transition-colors duration-200">
-
-    <!-- ===== ЛЕВАЯ ПАНЕЛЬ ===== -->
-    <aside class="hidden lg:flex flex-col justify-center items-center p-12 border-r border-(--border-hairline) surface-sheet">
-      <div class="flex flex-col items-center text-center max-w-xs">
-        <div class="w-16 h-16 mb-6 text-(--chat-accent)">
-          <ChatLogo class="w-full h-full" />
-        </div>
-
-        <h1 class="text-2xl font-semibold tracking-tight text-(--text-ink)">
-          Pozitron
-        </h1>
-        <p class="mt-2.5 text-sm text-(--text-secondary) leading-relaxed">
-          Быстрый и приватный мессенджер для ежедневного общения.
-        </p>
-      </div>
-    </aside>
-
-    <!-- ===== ПРАВАЯ ПАНЕЛЬ (ФОРМА) ===== -->
-    <main class="relative flex flex-col justify-center items-center p-6 sm:p-12">
-      <!-- Переключатель темы -->
-      <button
-        type="button"
-        @click="toggleTheme"
-        :title="isDark ? 'Включить светлую тему' : 'Включить тёмную тему'"
-        class="absolute top-6 right-6 w-9 h-9 rounded-lg border border-(--border-hairline) surface-sheet hover:bg-(--sheet-hover) text-(--text-secondary) flex items-center justify-center transition-colors"
-      >
-        <Sun v-if="isDark" class="w-4 h-4" />
-        <Moon v-else class="w-4 h-4" />
-      </button>
-
-      <div class="w-full max-w-95">
-        <!-- Мобильный логотип -->
-        <div class="lg:hidden flex items-center gap-3 mb-8 select-none">
-          <div class="w-9 h-9 text-(--chat-accent)">
+  <div class="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 bg-(--canvas-bg) text-(--text-ink) transition-colors duration-200">
+    <div class="w-full max-w-96 surface-sheet rounded-xl p-6 sm:p-7">
+      <div class="flex items-center justify-between mb-6 select-none">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 text-(--chat-accent)">
             <ChatLogo class="w-full h-full" />
           </div>
           <span class="text-lg font-semibold tracking-tight text-(--text-ink)">Pozitron</span>
         </div>
+        <button
+          type="button"
+          @click="toggleTheme"
+          :title="isDark ? 'Включить светлую тему' : 'Включить тёмную тему'"
+          class="w-8 h-8 rounded-lg border border-(--border-hairline) surface-subtle hover:bg-(--sheet-hover) text-(--text-secondary) flex items-center justify-center transition-colors"
+        >
+          <Sun v-if="isDark" class="w-4 h-4" />
+          <Moon v-else class="w-4 h-4" />
+        </button>
+      </div>
 
-        <!-- Заголовок -->
-        <div class="mb-7">
-          <h2 class="text-2xl font-semibold tracking-tight text-(--text-ink)">
-            <template v-if="mode === 'login'">Вход в аккаунт</template>
-            <template v-else-if="mode === 'register'">Создать аккаунт</template>
-            <template v-else>Восстановление пароля</template>
-          </h2>
-          <p class="text-sm text-(--text-secondary) mt-1">
-            <template v-if="mode === 'login'">Рады видеть вас снова.</template>
-            <template v-else-if="mode === 'register'">Заполните поля ниже, чтобы начать.</template>
-            <template v-else-if="recoverStep === 1">Введите никнейм для получения секретного вопроса.</template>
-            <template v-else>Ответьте на вопрос и задайте новый пароль.</template>
-          </p>
-        </div>
+      <div v-if="mode !== 'recover'" class="grid grid-cols-2 gap-1 p-1 mb-5 rounded-lg surface-subtle border border-(--border-hairline)">
+        <button
+          type="button"
+          @click="setMode('login')"
+          :class="[
+            'py-1.5 rounded-md text-xs font-semibold transition-colors',
+            mode === 'login' ? 'bg-(--sheet-bg) text-(--text-ink) border border-(--border-hairline)' : 'text-(--text-secondary) hover:text-(--text-ink)'
+          ]"
+        >
+          Вход
+        </button>
+        <button
+          type="button"
+          @click="setMode('register')"
+          :class="[
+            'py-1.5 rounded-md text-xs font-semibold transition-colors',
+            mode === 'register' ? 'bg-(--sheet-bg) text-(--text-ink) border border-(--border-hairline)' : 'text-(--text-secondary) hover:text-(--text-ink)'
+          ]"
+        >
+          Регистрация
+        </button>
+      </div>
 
-        <!-- Уведомление об успехе -->
-        <div v-if="successMessage"
-          class="mb-5 p-3.5 rounded-lg bg-(--chat-accent)/10 border border-(--chat-accent)/25 text-(--chat-accent) text-xs flex items-start gap-2.5">
-          <CheckCircle2 class="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{{ successMessage }}</span>
-        </div>
+      <div v-else class="mb-5">
+        <h2 class="text-lg font-semibold tracking-tight text-(--text-ink)">Восстановление пароля</h2>
+        <p class="text-xs text-(--text-secondary) mt-1">
+          <template v-if="recoverStep === 1">Укажите никнейм для получения секретного вопроса.</template>
+          <template v-else>Ответьте на вопрос и задайте новый пароль.</template>
+        </p>
+      </div>
 
-        <!-- Уведомление об ошибке -->
-        <div v-if="error"
-          class="mb-5 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 dark:text-red-300 text-xs flex items-start gap-2.5">
-          <AlertCircle class="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{{ error }}</span>
-        </div>
+      <div v-if="successMessage"
+        class="mb-4 p-3 rounded-lg bg-(--chat-accent)/10 border border-(--chat-accent)/25 text-(--chat-accent) text-xs flex items-start gap-2.5">
+        <CheckCircle2 class="w-4 h-4 shrink-0 mt-0.5" />
+        <span>{{ successMessage }}</span>
+      </div>
 
-        <!-- ===== ВХОД / РЕГИСТРАЦИЯ ===== -->
-        <form v-if="mode !== 'recover'" @submit.prevent="handleSubmit" class="space-y-4">
+      <div v-if="error"
+        class="mb-4 p-3 rounded-lg bg-(--danger-subtle) border border-(--danger-border) text-(--danger) text-xs flex items-start gap-2.5">
+        <AlertCircle class="w-4 h-4 shrink-0 mt-0.5" />
+        <span>{{ error }}</span>
+      </div>
 
-          <!-- Никнейм -->
+      <form v-if="mode !== 'recover'" @submit.prevent="handleSubmit" class="space-y-4">
+
           <div>
             <label class="block text-xs font-medium text-(--text-secondary) mb-1.5">Никнейм</label>
             <input
@@ -266,12 +257,11 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
               placeholder="Введите никнейм"
             >
             <p v-if="mode === 'register' && username.trim().length > 0 && username.trim().length < 4"
-               class="text-xs text-red-500 dark:text-red-400 mt-1.5">
+               class="text-xs text-(--danger) mt-1.5">
               Минимум 4 символа
             </p>
           </div>
 
-          <!-- Пароль -->
           <div>
             <div class="flex items-center justify-between mb-1.5">
               <label class="block text-xs font-medium text-(--text-secondary)">Пароль</label>
@@ -303,7 +293,6 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
               </button>
             </div>
 
-            <!-- Сложность пароля при регистрации -->
             <Transition name="slide">
               <div v-if="mode === 'register' && password.length > 0" class="mt-2.5 space-y-2">
                 <div class="grid grid-cols-4 gap-1.5">
@@ -331,11 +320,9 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
             </Transition>
           </div>
 
-          <!-- Поля только для регистрации -->
           <Transition name="slide">
             <div v-if="mode === 'register'" class="space-y-4">
 
-              <!-- Подтверждение пароля -->
               <div>
                 <label class="block text-xs font-medium text-(--text-secondary) mb-1.5">Повторите пароль</label>
                 <div class="relative">
@@ -347,7 +334,7 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
                     :class="[
                       'w-full px-3.5 py-2.5 pr-10 rounded-lg surface-sheet border outline-none transition-colors text-sm text-(--text-ink) placeholder:text-(--text-muted)',
                       confirmPassword && password !== confirmPassword
-                        ? 'border-red-500/70 focus:border-red-500'
+                        ? 'border-(--danger-border) focus:border-(--danger)'
                         : 'border-(--border-hairline) focus:border-(--chat-accent)'
                     ]"
                     placeholder="••••••••"
@@ -361,12 +348,11 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
                     <Eye v-else class="w-4 h-4" />
                   </button>
                 </div>
-                <p v-if="confirmPassword && password !== confirmPassword" class="text-xs text-red-500 dark:text-red-400 mt-1.5">
+                <p v-if="confirmPassword && password !== confirmPassword" class="text-xs text-(--danger) mt-1.5">
                   Пароли не совпадают
                 </p>
               </div>
 
-              <!-- Секретный вопрос -->
               <div>
                 <label class="block text-xs font-medium text-(--text-secondary) mb-1.5">Секретный вопрос</label>
                 <input
@@ -378,7 +364,6 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
                 >
               </div>
 
-              <!-- Ответ -->
               <div>
                 <label class="block text-xs font-medium text-(--text-secondary) mb-1.5">Ответ</label>
                 <input
@@ -409,10 +394,8 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
           </p>
         </form>
 
-        <!-- ===== ВОССТАНОВЛЕНИЕ ПАРОЛЯ ===== -->
         <div v-if="mode === 'recover'" class="space-y-4">
 
-          <!-- Шаг 1 -->
           <div v-if="recoverStep === 1" class="space-y-4">
             <div>
               <label class="block text-xs font-medium text-(--text-secondary) mb-1.5">Никнейм</label>
@@ -438,7 +421,6 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
             </button>
           </div>
 
-          <!-- Шаг 2 -->
           <div v-if="recoverStep === 2" class="space-y-4">
             <div class="p-3.5 rounded-xl surface-subtle border border-(--border-hairline)">
               <p class="text-[11px] font-medium text-(--text-muted) mb-1">
@@ -476,7 +458,6 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
                 </button>
               </div>
 
-              <!-- Сложность нового пароля -->
               <Transition name="slide">
                 <div v-if="recoverNewPassword.length > 0" class="mt-2.5 space-y-1.5">
                   <div class="grid grid-cols-4 gap-1.5">
@@ -509,13 +490,13 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
                 :class="[
                   'w-full px-3.5 py-2.5 rounded-lg surface-sheet border outline-none transition-colors text-sm text-(--text-ink) placeholder:text-(--text-muted)',
                   recoverConfirmPassword && recoverNewPassword !== recoverConfirmPassword
-                    ? 'border-red-500/70 focus:border-red-500'
+                    ? 'border-(--danger-border) focus:border-(--danger)'
                     : 'border-(--border-hairline) focus:border-(--chat-accent)'
                 ]"
                 placeholder="••••••••"
               >
               <p v-if="recoverConfirmPassword && recoverNewPassword !== recoverConfirmPassword"
-                 class="text-xs text-red-500 dark:text-red-400 mt-1.5">
+                 class="text-xs text-(--danger) mt-1.5">
                 Пароли не совпадают
               </p>
             </div>
@@ -532,42 +513,18 @@ const setMode = (m: 'login' | 'register' | 'recover') => {
           </div>
         </div>
 
-        <!-- Переключатель режима внизу -->
-        <div class="mt-6 pt-5 border-t border-(--border-hairline) flex items-center justify-center text-xs">
-          <template v-if="mode === 'login'">
-            <span class="text-(--text-secondary)">Нет аккаунта?&nbsp;</span>
-            <button
-              type="button"
-              @click="setMode('register')"
-              class="font-medium text-(--chat-accent) hover:underline"
-            >
-              Зарегистрироваться
-            </button>
-          </template>
-          <template v-else-if="mode === 'register'">
-            <span class="text-(--text-secondary)">Уже есть аккаунт?&nbsp;</span>
-            <button
-              type="button"
-              @click="setMode('login')"
-              class="font-medium text-(--chat-accent) hover:underline"
-            >
-              Войти
-            </button>
-          </template>
-          <template v-else>
-            <button
-              type="button"
-              @click="setMode('login')"
-              class="font-medium text-(--text-secondary) hover:text-(--text-ink) flex items-center gap-1.5 transition-colors"
-            >
-              <ArrowLeft class="w-3.5 h-3.5" />
-              <span>Вернуться ко входу</span>
-            </button>
-          </template>
+        <div v-if="mode === 'recover'" class="mt-5 pt-4 border-t border-(--border-hairline) flex items-center justify-center text-xs">
+          <button
+            type="button"
+            @click="setMode('login')"
+            class="font-medium text-(--text-secondary) hover:text-(--text-ink) flex items-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" />
+            <span>Вернуться ко входу</span>
+          </button>
         </div>
 
-      </div>
-    </main>
+    </div>
   </div>
 </template>
 

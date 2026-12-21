@@ -257,7 +257,6 @@ onMounted(() => loadStats());
         </div>
       </div>
 
-      <!-- ===== СТАТИСТИКА ===== -->
       <div v-if="!loading && activeTab === 'stats' && stats" class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div v-for="item in [
           { label: 'Пользователей', value: stats.totalUsers, icon: User },
@@ -274,7 +273,6 @@ onMounted(() => loadStats());
         </div>
       </div>
 
-      <!-- ===== ПОЛЬЗОВАТЕЛИ ===== -->
       <div v-if="!loading && activeTab === 'users'" class="space-y-3">
         <div class="flex items-center justify-between gap-3">
           <input v-model="userSearch" @input="usersLimit = 30" type="text" placeholder="Поиск по никнейму..."
@@ -348,7 +346,6 @@ onMounted(() => loadStats());
         </div>
       </div>
 
-      <!-- ===== СООБЩЕНИЯ ===== -->
       <div v-if="!loading && activeTab === 'messages'" class="space-y-2.5">
         <div class="flex items-center justify-between gap-3">
           <input v-model="messageSearch" @input="messagesLimit = 30" type="text" placeholder="Поиск по тексту, автору или чату..."
@@ -381,7 +378,6 @@ onMounted(() => loadStats());
 
     </div>
 
-    <!-- ===== МОДАЛКА СБРОСА ПАРОЛЯ ===== -->
     <Transition name="fade">
       <div v-if="resetPasswordModal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
         <div @click="resetPasswordModal = false" class="absolute inset-0 bg-black/70"></div>
@@ -404,7 +400,6 @@ onMounted(() => loadStats());
       </div>
     </Transition>
 
-    <!-- ===== МОДАЛКА ПОДТВЕРЖДЕНИЯ ===== -->
     <Transition name="fade">
       <div v-if="confirmModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div @click="confirmModal = null" class="absolute inset-0 bg-black/70"></div>

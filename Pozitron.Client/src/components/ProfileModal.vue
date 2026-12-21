@@ -48,7 +48,6 @@ const { showToast } = useToast();
 type ProfileTab = 'profile' | 'security' | 'settings';
 const activeTab = ref<ProfileTab>('profile');
 
-// ===== ПРОФИЛЬ =====
 const newUsername = ref('');
 const userPrefix = ref('');
 const usernameError = ref('');
@@ -77,7 +76,6 @@ const hasProfileChanges = computed(() => {
   return newUsername.value.trim() !== curName || userPrefix.value !== curPrefix;
 });
 
-// ===== СМЕНА ПАРОЛЯ =====
 const currentPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');

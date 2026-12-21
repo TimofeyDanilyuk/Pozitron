@@ -225,11 +225,11 @@ const {
       </div>
       <template v-for="item in groupedMessages" :key="item.id">
         <div v-if="item.kind === 'album'"
-             :class="['flex gap-2 items-end transition-colors rounded-xl px-1', item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '']">
-          <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5">
-          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
+             :class="['flex gap-2 items-start transition-colors rounded-xl px-1', item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '']">
+          <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5">
+          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
           <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.primary.userId === auth.user?.id ? 'items-end' : 'items-start']">
-            <span class="text-[10px] text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
+            <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
             <div class="grid grid-cols-2 gap-1 p-1.5 rounded-xl border border-(--border-hairline) bg-(--sheet-subtle)">
               <div v-for="(m, mIdx) in item.items" :key="m.id"
                    @click="m.type === 'Image' ? emit('openAvatarViewer', item.items.filter((x) => x.type === 'Image').map((x) => getResolvedUrl(x.attachmentUrl)), item.items.filter((x) => x.type === 'Image').findIndex((x) => x.id === m.id)) : null"
@@ -242,11 +242,11 @@ const {
         </div>
 
         <div v-else-if="item.kind === 'forwarded'"
-             :class="['flex gap-2 items-end transition-colors rounded-xl px-1', item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '']">
-          <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5">
-          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
+             :class="['flex gap-2 items-start transition-colors rounded-xl px-1', item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '']">
+          <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5">
+          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
           <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.primary.userId === auth.user?.id ? 'items-end' : 'items-start']">
-            <span class="text-[10px] text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
+            <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
             <div class="px-3.5 py-2.5 rounded-xl border border-(--chat-accent)/30 bg-(--own-msg-bg) space-y-1.5">
               <div class="flex items-center gap-1.5 text-[11px] font-semibold text-(--chat-accent)">
                 <Forward class="w-3.5 h-3.5 shrink-0" />
@@ -266,11 +266,11 @@ const {
           </span>
         </div>
 
-        <div v-else :class="['flex gap-2 items-end transition-colors rounded-xl px-1', item.msg.userId === auth.user?.id ? 'flex-row-reverse' : '']">
-          <img v-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5">
-          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white">{{ item.msg.username?.[0]?.toUpperCase() }}</div>
+        <div v-else :class="['flex gap-2 items-start transition-colors rounded-xl px-1', item.msg.userId === auth.user?.id ? 'flex-row-reverse' : '']">
+          <img v-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5">
+          <div v-else class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white">{{ item.msg.username?.[0]?.toUpperCase() }}</div>
           <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.msg.userId === auth.user?.id ? 'items-end' : 'items-start']">
-            <span class="text-[10px] text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
+            <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
             <MessageBubble
               :msg="item.msg"
               :is-own="item.msg.userId === auth.user?.id"

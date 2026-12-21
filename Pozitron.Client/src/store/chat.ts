@@ -78,7 +78,8 @@ export const useChatStore = defineStore('chat', {
     loadingChats: false,
     loadingMessages: {} as Record<string, boolean>,
     unreadAnchorByChat: {} as Record<string, string | null>,
-    moderationNotice: null as { chatId: string; category: string; score: number; reason: string } | null,
+    lastSentDraft: null as { chatId: string; text: string } | null,
+    moderationNotice: null as { chatId: string; category: string; score: number; reason: string; originalText?: string } | null,
   }),
 
   getters: {
@@ -124,10 +125,8 @@ export const useChatStore = defineStore('chat', {
       });
 
       this.connection.on('MessageModerated', (notice: { chatId: string; category: string; score: number; reason: string }) => {
-        this.moderationNotice = notice;
-        setTimeout(() => {
-          if (this.moderationNotice === notice) this.moderationNotice = null;
-        }, 6000);
+        const originalText = this.lastSentDraft?.chatId === notice.chatId ? this.lastSentDraft.text : undefined;
+        this.moderationNotice = { ...notice, originalText };
       });
 
       this.connection.on('OnlineUsers', (userIds: string[]) => {
@@ -357,9 +356,15 @@ export const useChatStore = defineStore('chat', {
       const chatId = targetChatId || this.activeChat?.id;
       if (!chatId || !content.trim()) return;
       this.unreadAnchorByChat[chatId] = null;
+      this.lastSentDraft = { chatId, text: content };
+      this.moderationNotice = null;
       const replyId = this.replyingTo?.id ?? null;
       await this.connection?.invoke('SendMessage', chatId, content, replyId);
       this.replyingTo = null;
+    },
+
+    clearModerationNotice() {
+      this.moderationNotice = null;
     },
 
     async sendSticker(stickerId: string, targetChatId?: string) {
@@ -376,7 +381,6 @@ export const useChatStore = defineStore('chat', {
       await this.connection?.invoke('AddReaction', messageId, emoji);
     },
 
-    // ===== КОНТАКТЫ =====
     async loadAllUsers() {
       const { data } = await api.get('/chat/users', { params: { search: '' } });
       this.allUsers = data;
@@ -392,7 +396,6 @@ export const useChatStore = defineStore('chat', {
       await this.loadChats();
     },
 
-    // ===== СТИКЕРЫ =====
     async loadMyPacks() {
       const { data } = await api.get('/sticker/my');
       this.stickerPacks = data;

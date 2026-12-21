@@ -139,11 +139,11 @@ using (var scope = app.Services.CreateScope())
 app.UseResponseCompression();
 app.UseDefaultFiles();
 
-// 1. Фронтенд — JS, CSS, иконки из wwwroot
+// 1. Фронтенд - JS, CSS, иконки из wwwroot
 app.UseStaticFiles();
 
-// 2. Uploads из Volume — стикеры, аватарки публично
-//    Attachments блокируем — они отдаются через /api/files/ с авторизацией
+// 2. Uploads из Volume - стикеры, аватарки публично
+//    Attachments блокируем - они отдаются через /api/files/ с авторизацией
 var uploadPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
     ?? Path.Combine(app.Environment.WebRootPath ?? "", "uploads");
 

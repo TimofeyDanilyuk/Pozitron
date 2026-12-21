@@ -3,8 +3,8 @@
 
 :root,
 [data-theme="light"] {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-sans: 'Golos Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --font-display: 'Golos Text', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     
     /* Акцент (глубокий хвойно-зеленый) */
@@ -12,6 +12,11 @@
     --chat-accent-hover: #346950;
     --chat-accent-rgb: 61, 122, 94;
     --status-online: #3D7A5E;
+    --danger: #B84233;
+    --danger-subtle: rgba(184, 66, 51, 0.09);
+    --danger-border: rgba(184, 66, 51, 0.28);
+    --warning: #A16207;
+    --warning-subtle: rgba(161, 98, 7, 0.10);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
     /* Светлая тема */
@@ -30,23 +35,27 @@
     --text-muted: #6B6B73;
     --shadow-sheet: 0 2px 8px rgba(24, 24, 27, 0.04);
     --shadow-float: 0 4px 14px rgba(24, 24, 27, 0.08);
-    --ambient-opacity: 0;
 }
 
 .dark,
 [data-theme="dark"] {
-    /* Тёмная тема — графит и хвоя */
+    /* Тёмная тема - графит и хвоя */
     --chat-accent: #52A87D;
     --chat-accent-hover: #45956E;
     --chat-accent-rgb: 82, 168, 125;
     --status-online: #52A87D;
+    --danger: #E06C5B;
+    --danger-subtle: rgba(224, 108, 91, 0.13);
+    --danger-border: rgba(224, 108, 91, 0.32);
+    --warning: #EAB308;
+    --warning-subtle: rgba(234, 179, 8, 0.12);
     --canvas-bg: #141518;
     --sheet-bg: #1B1D21;
     --sheet-subtle: #23262C;
     --sheet-hover: #2B2F36;
     --strip-bg: #1B1D21;
     --composer-bg: #23262C;
-    --own-msg-bg: #1F3329;
+    --own-msg-bg: #233B2F;
     --moment-bg: rgba(255, 255, 255, 0.03);
     --border-hairline: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.14);
@@ -126,3 +135,19 @@ body {
     animation: recWave 0.9s ease-in-out infinite;
     transform-origin: bottom;
 }
+
+@keyframes typingBounce {
+    0%, 60%, 100% { opacity: 0.25; }
+    30% { opacity: 1; }
+}
+
+.typing-dot {
+    display: inline-block;
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background-color: currentColor;
+    animation: typingBounce 1.2s ease-in-out infinite;
+}
+.typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-dot:nth-child(3) { animation-delay: 0.4s; }

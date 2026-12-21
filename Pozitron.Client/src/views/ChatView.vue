@@ -77,6 +77,12 @@ const { resolveUrl, getResolvedUrl } = useBlobCache();
 
 const isProfileOpen = ref(false);
 const messageInput = ref('');
+
+watch(() => chat.moderationNotice, (notice) => {
+  if (notice?.originalText && chat.activeChat?.id === notice.chatId && !messageInput.value.trim()) {
+    messageInput.value = notice.originalText;
+  }
+});
 const messagesEnd = ref<HTMLElement | null>(null);
 const messagesContainer = ref<HTMLElement | null>(null);
 const showScrollButton = ref(false);
@@ -85,14 +91,12 @@ const isStickerPickerOpen = ref(false);
 const mobileView = ref<'list' | 'chat'>('list');
 const uploadingAttachment = ref(false);
 
-// ===== НАСТРОЙКИ РАСКЛАДКИ И SPLIT VIEW =====
 const savedPos = localStorage.getItem('chatListPosition');
 const chatListPosition = ref<'top' | 'left'>(savedPos === 'left' ? 'left' : 'top');
 const isAllChatsOpen = ref(false);
 const splitChatId = ref<string | null>(null);
 const splitDirection = ref<'horizontal' | 'vertical'>((localStorage.getItem('splitDirection') as 'horizontal' | 'vertical') || 'horizontal');
 
-// ===== ЗАКРЕПЛЕНИЕ ЧАТОВ (PIN) =====
 const toggleChatPin = async (chatId?: string | null) => {
   if (!chatId) return;
   await chat.togglePinChat(chatId);
@@ -105,7 +109,6 @@ const orderedChats = computed(() => {
   ];
 });
 
-// ===== УВЕДОМЛЕНИЯ (MUTE ПО ЧАТАМ) =====
 const mutedChats = ref<Set<string>>(new Set(JSON.parse(localStorage.getItem('mutedChats') || '[]')));
 const isChatMuted = (chatId?: string | null) => !!chatId && mutedChats.value.has(chatId);
 const toggleChatMute = (chatId?: string | null) => {
@@ -116,7 +119,6 @@ const toggleChatMute = (chatId?: string | null) => {
   localStorage.setItem('mutedChats', JSON.stringify([...mutedChats.value]));
 };
 
-// ===== МОДАЛКА МЕДИА И ФАЙЛОВ =====
 const attachmentsModal = ref<AttachmentsModalState | null>(null);
 const openAttachmentsModal = (chatId: string, chatName: string, tab: 'media' | 'files') => {
   attachmentsModal.value = { chatId, chatName, tab };
@@ -144,14 +146,12 @@ const closeSplitChat = () => {
 
 const splitChatObj = computed(() => chat.chats.find(c => c.id === splitChatId.value) || null);
 
-// ===== СОЗДАНИЕ ГРУППЫ =====
 const isCreateGroupOpen = ref(false);
 const openCreateGroup = () => {
   isAllChatsOpen.value = false;
   isCreateGroupOpen.value = true;
 };
 
-// ===== ПОИСК ПО СООБЩЕНИЯМ ВНУТРИ ЧАТА =====
 const isChatSearchOpen = ref(false);
 const chatSearchQuery = ref('');
 const chatSearchIndex = ref(0);
@@ -175,7 +175,6 @@ const jumpToSearchMatch = (delta: number) => {
   if (target) scrollToMessage(target.id);
 };
 
-// ===== КОНТЕКСТНОЕ МЕНЮ =====
 const contextMenu = ref<{ x: number; y: number; msg: any } | null>(null);
 const reactionPicker = ref<{ x: number; y: number; msgId: string } | null>(null);
 const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
@@ -249,7 +248,6 @@ const sendReaction = async (emoji: string) => {
   reactionPicker.value = null;
 };
 
-// ===== ВЫДЕЛЕНИЕ И УДАЛЕНИЕ =====
 const selectedMessages = ref<Set<string>>(new Set());
 const isSelecting = ref(false);
 
@@ -446,7 +444,6 @@ const handleToggleStickerPicker = async () => {
   if (isStickerPickerOpen.value && !chat.stickerPacksLoaded) await chat.loadMyPacks();
 };
 
-// ===== ГОЛОСОВЫЕ =====
 const { isRecording, recordingDuration, toggleRecording, cancelRecording } = useVoiceRecorder(async (file) => {
   uploadingAttachment.value = true;
   try {
@@ -467,7 +464,6 @@ const handleCancelRecording = () => {
   if (chat.activeChat) chat.sendActivity(chat.activeChat.id, 'idle');
 };
 
-// ===== ФАЙЛЫ (ДО 10 ШТ. С ПРЕВЬЮ) =====
 const pendingFiles = ref<PendingFile[]>([]);
 
 const triggerAttachmentInput = () => document.getElementById('attachmentInput')?.click();
@@ -479,14 +475,12 @@ const onAttachmentSelected = (event: Event) => {
   target.value = '';
 };
 
-// ===== КОНТАКТЫ =====
 const isAddContactsOpen = ref(false);
 
 const groupedMainMessages = computed(() =>
   groupMessagesForDisplay(currentMessages.value.filter(m => !hiddenMessageIds.value.has(m.id)))
 );
 
-// ===== СООБЩЕНИЯ =====
 const currentMessages = computed(() =>
   chat.activeChat ? (chat.messages[chat.activeChat.id] || []) : []
 );
@@ -569,7 +563,7 @@ onMounted(async () => {
     subscribeToWebPush();
   }
   checkAppUpdates();
-  // Не открываем чат автоматически — пусть пользователь выбирает сам
+  // Не открываем чат автоматически, чтобы пользователь выбирал сам
 
   // Закрытие чата по Escape
   window.addEventListener('keydown', (e) => {
@@ -826,18 +820,6 @@ const requestNotificationPermission = async () => {
   <div class="w-full h-dvh max-w-480 mx-auto p-2 sm:p-3 flex gap-2.5 text-(--text-ink) overflow-hidden font-sans select-none transition-colors duration-300 relative"
        :class="chatListPosition === 'left' ? 'flex-col md:flex-row' : 'flex-col'">
 
-    <!-- ===== УВЕДОМЛЕНИЕ АВТО-МОДЕРАЦИИ ===== -->
-    <div v-if="chat.moderationNotice"
-         class="fixed top-4 left-1/2 -translate-x-1/2 z-60 max-w-md w-[calc(100%-2rem)] rounded-xl border border-red-300 bg-red-50 dark:bg-red-950 dark:border-red-800 px-4 py-3 text-sm text-red-800 dark:text-red-200"
-         role="alert">
-      <div class="font-semibold">Сообщение не отправлено: сработала автоматическая модерация</div>
-      <div class="mt-0.5 opacity-90">
-        Причина: {{ chat.moderationNotice.reason || chat.moderationNotice.category }}
-        (оценка риска {{ chat.moderationNotice.score.toFixed(2) }})
-      </div>
-    </div>
-
-    <!-- ===== ВЕРХНЯЯ / ЛЕВАЯ ЛЕНТА ЧАТОВ ===== -->
     <DesktopChatBar
       :chat-list-position="chatListPosition"
       :ordered-chats="orderedChats"
@@ -896,8 +878,13 @@ const requestNotificationPermission = async () => {
             </div>
             <div class="min-w-0">
               <p class="font-bold text-sm truncate">{{ chat.activeChat.name || 'Чат' }}</p>
-              <div v-if="chat.typingUsers[chat.activeChat.id]" class="text-[11px] font-medium text-(--chat-accent) animate-pulse truncate">
-                {{ chat.typingUsers[chat.activeChat.id]?.activity === 'recording' ? `${chat.typingUsers[chat.activeChat.id]?.username} записывает голосовое...` : `${chat.typingUsers[chat.activeChat.id]?.username} печатает...` }}
+              <div v-if="chat.typingUsers[chat.activeChat.id]" class="flex items-center gap-1.5 text-[11px] font-medium text-(--chat-accent) truncate">
+                <span>{{ chat.typingUsers[chat.activeChat.id]?.activity === 'recording' ? `${chat.typingUsers[chat.activeChat.id]?.username} записывает` : `${chat.typingUsers[chat.activeChat.id]?.username} печатает` }}</span>
+                <span class="inline-flex items-center gap-0.5 shrink-0">
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                </span>
               </div>
               <div v-else-if="chat.activeChat.type === 0 && !chat.activeChat.isContact" class="text-[11px] text-(--text-muted)">
                 общий канал
@@ -1020,7 +1007,7 @@ const requestNotificationPermission = async () => {
 
             <!-- Альбом (несколько фото/видео в одном сообщении) -->
             <div v-if="item.kind === 'album'" :id="`msg-${item.primary.id}`"
-                 :class="['flex gap-2 items-end transition-colors rounded-xl px-1 select-none',
+                 :class="['flex gap-2 items-start transition-colors rounded-xl px-1 select-none',
                    item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '',
                    isSelecting && item.items.every((m: any) => selectedMessages.has(m.id)) ? 'bg-(--chat-accent)/15' : '']"
                  @click="isSelecting && item.primary.userId === auth.user?.id ? toggleSelectAlbum(item.items) : null">
@@ -1032,10 +1019,10 @@ const requestNotificationPermission = async () => {
                   <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
                 </svg>
               </div>
-              <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5 cursor-pointer">
-              <div v-else @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white cursor-pointer">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
+              <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5 cursor-pointer">
+              <div v-else @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white cursor-pointer">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
               <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.primary.userId === auth.user?.id ? 'items-end' : 'items-start']">
-                <span class="text-[10px] text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
+                <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
                 <div @contextmenu.prevent="showContextMenu($event, item.primary)"
                      @touchstart="onMessageLongPress($event, item.primary)"
                      @touchend="onMessageLongPressCancel"
@@ -1054,7 +1041,7 @@ const requestNotificationPermission = async () => {
 
             <!-- Группа пересланных сообщений -->
             <div v-else-if="item.kind === 'forwarded'" :id="`msg-${item.primary.id}`"
-                 :class="['flex gap-2 items-end transition-colors rounded-xl px-1',
+                 :class="['flex gap-2 items-start transition-colors rounded-xl px-1',
                    item.primary.userId === auth.user?.id ? 'flex-row-reverse' : '',
                    isSelecting && item.items.every((s: any) => selectedMessages.has(s.msg.id)) ? 'bg-(--chat-accent)/15' : '']"
                  @click="isSelecting ? toggleSelectAlbum(item.items.map((s: any) => s.msg)) : null">
@@ -1066,10 +1053,10 @@ const requestNotificationPermission = async () => {
                   <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
                 </svg>
               </div>
-              <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5 cursor-pointer">
-              <div v-else @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white cursor-pointer">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
+              <img v-if="item.primary.avatarUrl" :src="item.primary.avatarUrl" @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5 cursor-pointer">
+              <div v-else @click.stop="openPeerProfile(item.primary)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white cursor-pointer">{{ item.primary.username?.[0]?.toUpperCase() }}</div>
               <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.primary.userId === auth.user?.id ? 'items-end' : 'items-start']">
-                <span class="text-[10px] text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
+                <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.primary.emojiPrefix }} {{ item.primary.username }} · {{ formatTime(item.primary.sentAt) }}</span>
                 <div @contextmenu.prevent="showContextMenu($event, item.primary)"
                      @touchstart="onMessageLongPress($event, item.primary)"
                      @touchend="onMessageLongPressCancel"
@@ -1117,7 +1104,7 @@ const requestNotificationPermission = async () => {
 
             <!-- Одиночное сообщение -->
             <div v-else :id="`msg-${item.msg.id}`"
-                 :class="['flex gap-2 items-end transition-colors rounded-xl px-1',
+                 :class="['flex gap-2 items-start transition-colors rounded-xl px-1',
                    item.msg.userId === auth.user?.id ? 'flex-row-reverse' : '',
                    isSelecting && selectedMessages.has(item.msg.id) ? 'bg-(--chat-accent)/15' : '']"
                  @click="isSelecting ? toggleSelectMessage(item.msg.id) : null">
@@ -1131,11 +1118,11 @@ const requestNotificationPermission = async () => {
                   <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
                 </svg>
               </div>
-              <img v-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg object-cover shrink-0 mb-5 cursor-pointer hover:opacity-85">
-              <div v-else @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mb-5 text-white cursor-pointer hover:opacity-85">{{ item.msg.username?.[0]?.toUpperCase() }}</div>
+              <img v-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5 cursor-pointer hover:opacity-85">
+              <div v-else @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white cursor-pointer hover:opacity-85">{{ item.msg.username?.[0]?.toUpperCase() }}</div>
 
               <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.msg.userId === auth.user?.id ? 'items-end' : 'items-start']">
-                <span class="text-[10px] text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
+                <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
                 <div @contextmenu.prevent="showContextMenu($event, item.msg)"
                      @touchstart="onMessageLongPress($event, item.msg)"
                      @touchend="onMessageLongPressCancel"
@@ -1198,7 +1185,7 @@ const requestNotificationPermission = async () => {
                 <Forward class="w-4 h-4" />
               </button>
               <button v-if="canDeleteSelected" @click="deleteSelected" title="Удалить"
-                      class="w-9 h-9 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-500 flex items-center justify-center transition-colors">
+                      class="w-9 h-9 rounded-lg bg-(--danger-subtle) hover:opacity-85 text-(--danger) flex items-center justify-center transition-opacity">
                 <Trash2 class="w-4 h-4" />
               </button>
             </div>
@@ -1266,7 +1253,7 @@ const requestNotificationPermission = async () => {
                 <span class="text-[9px] truncate w-full text-center">{{ item.file.name }}</span>
               </div>
               <button v-if="!uploadingAttachment" @click="removePendingFileAt(idx, pendingFiles)"
-                      class="absolute top-1 right-1 w-5 h-5 rounded-md bg-black/65 text-white flex items-center justify-center hover:bg-red-500 transition-colors">
+                      class="absolute top-1 right-1 w-5 h-5 rounded-md bg-black/65 text-white flex items-center justify-center hover:bg-(--danger) transition-colors">
                 <X class="w-3 h-3" />
               </button>
               <div v-else class="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -1279,11 +1266,11 @@ const requestNotificationPermission = async () => {
           <!-- Режим записи голосового -->
           <div v-if="isRecording" class="surface-composer rounded-xl p-2 flex items-center gap-3">
             <button @click="handleCancelRecording" title="Отменить запись"
-                    class="p-2 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors shrink-0">
+                    class="p-2 rounded-lg text-(--danger) hover:bg-(--danger-subtle) transition-colors shrink-0">
               <Trash2 class="w-5 h-5" />
             </button>
             <div class="flex items-center gap-2 flex-1 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-(--danger) animate-pulse shrink-0"></span>
               <span class="text-xs font-mono font-semibold tabular-nums text-(--text-ink)">{{ formatDuration(recordingDuration) }}</span>
               <div class="flex items-center gap-1 flex-1 h-6 overflow-hidden px-2">
                 <span v-for="i in 16" :key="i" class="rec-wave-bar w-1 bg-(--chat-accent) rounded-sm" :style="{ animationDelay: `${(i % 5) * 0.12}s` }"></span>
@@ -1295,8 +1282,24 @@ const requestNotificationPermission = async () => {
             </button>
           </div>
 
+          <div v-if="!isRecording && chat.moderationNotice && chat.activeChat && chat.moderationNotice.chatId === chat.activeChat.id"
+               role="alert"
+               class="mb-2 flex items-start justify-between gap-2 rounded-lg bg-(--danger-subtle) border border-(--danger-border) px-3 py-2 text-xs text-(--danger)">
+            <div class="min-w-0">
+              <span class="font-semibold">Сообщение отклонено:</span>
+              {{ chat.moderationNotice.reason || chat.moderationNotice.category }}
+              <span class="opacity-80">(риск {{ chat.moderationNotice.score.toFixed(2) }})</span>
+            </div>
+            <button @click="chat.clearModerationNotice()" title="Закрыть"
+                    class="shrink-0 w-5 h-5 flex items-center justify-center rounded-md hover:opacity-75 transition-opacity">
+              <X class="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           <!-- Обычный режим ввода -->
-          <div v-else class="surface-composer flex items-end gap-1.5 p-1.5 rounded-xl transition-colors">
+          <div v-if="!isRecording"
+               :class="['surface-composer flex items-end gap-1.5 p-1.5 rounded-xl transition-colors',
+                 chat.moderationNotice && chat.activeChat && chat.moderationNotice.chatId === chat.activeChat.id ? 'border-(--danger-border)!' : '']">
             <button @click="triggerAttachmentInput" :disabled="!chat.activeChat || uploadingAttachment"
                     :class="['p-2 rounded-lg transition-colors shrink-0 self-end mb-0.5', !chat.activeChat ? 'opacity-40 cursor-not-allowed' : 'hover:bg-(--sheet-hover) text-(--text-secondary)']">
               <div v-if="uploadingAttachment" class="w-5 h-5 flex items-center justify-center">
@@ -1387,7 +1390,7 @@ const requestNotificationPermission = async () => {
             </div>
             <div class="p-4 border-t border-(--border-hairline)">
               <button @click="togglePackFromModal"
-                      :class="['w-full font-bold py-3 rounded-lg text-sm transition-colors', stickerPackModal.isAdded ? 'bg-red-500/10 border border-red-500/20 text-red-500 dark:text-red-400 hover:bg-red-500/20' : 'bg-(--chat-accent) hover:opacity-90 text-white']">
+                      :class="['w-full font-bold py-3 rounded-lg text-sm transition-colors', stickerPackModal.isAdded ? 'bg-(--danger-subtle) border border-(--danger-border) text-(--danger) hover:opacity-85' : 'bg-(--chat-accent) hover:opacity-90 text-white']">
                 {{ stickerPackModal.isAdded ? 'Удалить пак' : 'Добавить пак' }}
               </button>
             </div>
@@ -1415,7 +1418,7 @@ const requestNotificationPermission = async () => {
       <div v-if="contextMenu" class="fixed inset-0 z-50" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu">
         <!-- Мобильный режим -->
         <div class="md:hidden fixed inset-0 bg-[#F3F1EC]/95 dark:bg-[#141518]/95 flex flex-col items-center justify-center p-4 gap-3">
-          <div class="surface-sheet rounded-full px-2.5 py-1.5 flex items-center gap-1 shadow-sm" @click.stop>
+          <div class="surface-sheet rounded-full px-2.5 py-1.5 flex items-center gap-1 shadow-(--shadow-float) border border-(--border-strong)" @click.stop>
             <button v-for="emoji in quickReactions" :key="emoji"
                     @click="chat.addReaction(contextMenu.msg.id, emoji); closeContextMenu()"
                     class="w-9 h-9 flex items-center justify-center rounded-full text-xl hover:bg-(--sheet-hover) transition-colors">
@@ -1423,7 +1426,7 @@ const requestNotificationPermission = async () => {
             </button>
           </div>
           <div class="max-w-xs w-full flex justify-center select-text max-h-56 overflow-y-auto thin-scroll" @click.stop>
-            <div class="rounded-xl bg-(--sheet-bg) shadow-sm p-0.5">
+            <div class="rounded-xl bg-(--sheet-bg) shadow-(--shadow-float) border border-(--border-strong) p-0.5">
               <MessageBubble
                 :msg="contextMenu.msg"
                 :is-own="contextMenu.msg.userId === auth.user?.id"
@@ -1436,7 +1439,7 @@ const requestNotificationPermission = async () => {
               />
             </div>
           </div>
-          <div class="surface-sheet rounded-xl shadow-sm overflow-hidden w-56" @click.stop>
+          <div class="surface-sheet rounded-xl shadow-(--shadow-float) border border-(--border-strong) overflow-hidden w-56" @click.stop>
             <button @click="onReplyFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors">
               <CornerUpLeft class="w-4 h-4 shrink-0" />
               Ответить
@@ -1461,7 +1464,7 @@ const requestNotificationPermission = async () => {
               <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Выбрать
             </button>
-            <button v-if="contextMenu.msg.userId === auth.user?.id || (chat.activeChat?.type === 2 && (chat.activeChat?.myRole ?? 0) >= 1)" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-500/10 transition-colors border-t border-(--border-hairline)">
+            <button v-if="contextMenu.msg.userId === auth.user?.id || (chat.activeChat?.type === 2 && (chat.activeChat?.myRole ?? 0) >= 1)" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--danger) hover:bg-(--danger-subtle) transition-colors border-t border-(--border-hairline)">
               <Trash2 class="w-4 h-4 shrink-0" />
               Удалить
             </button>
@@ -1471,14 +1474,14 @@ const requestNotificationPermission = async () => {
         <!-- Десктопный режим -->
         <div :style="{ position: 'fixed', left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
              class="hidden md:flex flex-col gap-1.5" @click.stop>
-          <div class="surface-sheet rounded-full px-2 py-1 flex items-center gap-0.5 shadow-sm">
+          <div class="surface-sheet rounded-full px-2 py-1 flex items-center gap-0.5 shadow-(--shadow-float) border border-(--border-strong)">
             <button v-for="emoji in quickReactions" :key="emoji"
                     @click="chat.addReaction(contextMenu.msg.id, emoji); closeContextMenu()"
                     class="w-8 h-8 flex items-center justify-center rounded-full text-lg hover:bg-(--sheet-hover) transition-colors">
               {{ emoji }}
             </button>
           </div>
-          <div class="surface-sheet rounded-xl shadow-sm overflow-hidden w-48">
+          <div class="surface-sheet rounded-xl shadow-(--shadow-float) border border-(--border-strong) overflow-hidden w-48">
             <button @click="onReplyFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--text-ink) hover:bg-(--sheet-hover) transition-colors">
               <CornerUpLeft class="w-4 h-4 shrink-0" />
               Ответить
@@ -1503,7 +1506,7 @@ const requestNotificationPermission = async () => {
               <svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Выбрать
             </button>
-            <button v-if="contextMenu.msg.userId === auth.user?.id || (chat.activeChat?.type === 2 && (chat.activeChat?.myRole ?? 0) >= 1)" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-500/10 transition-colors border-t border-(--border-hairline)">
+            <button v-if="contextMenu.msg.userId === auth.user?.id || (chat.activeChat?.type === 2 && (chat.activeChat?.myRole ?? 0) >= 1)" @click="onDeleteFromMenu" class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-(--danger) hover:bg-(--danger-subtle) transition-colors border-t border-(--border-hairline)">
               <Trash2 class="w-4 h-4 shrink-0" />
               Удалить
             </button>
@@ -1516,7 +1519,7 @@ const requestNotificationPermission = async () => {
     <Transition name="fade">
       <div v-if="reactionPicker" class="fixed inset-0 z-50" @click="closeContextMenu">
         <div :style="{ position: 'fixed', left: reactionPicker.x + 'px', top: reactionPicker.y + 'px' }"
-             class="surface-sheet rounded-xl shadow-sm p-2 flex gap-1" @click.stop>
+             class="surface-sheet rounded-xl shadow-(--shadow-float) border border-(--border-strong) p-2 flex gap-1" @click.stop>
           <button v-for="emoji in quickReactions" :key="emoji" @click="sendReaction(emoji)"
                   class="w-10 h-10 flex items-center justify-center rounded-lg text-xl hover:bg-(--sheet-hover) transition-colors">
             {{ emoji }}
