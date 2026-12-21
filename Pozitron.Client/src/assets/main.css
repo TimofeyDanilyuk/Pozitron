@@ -8,9 +8,9 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     
     /* Акцент (королевский сапфир) */
-    --chat-accent: #3B6EF5;
-    --chat-accent-hover: #2C5BE0;
-    --chat-accent-rgb: 59, 110, 245;
+    --chat-accent: #2F5FE0;
+    --chat-accent-hover: #254DC0;
+    --chat-accent-rgb: 47, 95, 224;
     --status-online: #16A36D;
     --danger: #D13B3B;
     --danger-subtle: rgba(209, 59, 59, 0.08);
@@ -19,17 +19,17 @@
     --warning-subtle: rgba(180, 83, 9, 0.10);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Светлая тема - фарфор и сапфир */
-    --canvas-bg: #EEF2F7;
-    --sheet-bg: #FFFFFF;
-    --sheet-subtle: #F4F6FA;
-    --sheet-hover: #EAEFF7;
-    --strip-bg: #FFFFFF;
-    --composer-bg: #FFFFFF;
-    --own-msg-bg: #EBF1FF;
-    --moment-bg: rgba(238, 242, 247, 0.65);
-    --border-hairline: rgba(15, 23, 42, 0.08);
-    --border-strong: rgba(15, 23, 42, 0.15);
+    /* Светлая тема - мягкий фарфор и сапфир */
+    --canvas-bg: #D8E0EC;
+    --sheet-bg: #E7ECF4;
+    --sheet-subtle: #DDE4EE;
+    --sheet-hover: #D1DAE8;
+    --strip-bg: #E7ECF4;
+    --composer-bg: #EFF3F9;
+    --own-msg-bg: #CFDCFA;
+    --moment-bg: rgba(216, 224, 236, 0.72);
+    --border-hairline: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.18);
     --text-ink: #111827;
     --text-secondary: #4B5565;
     --text-muted: #7C879B;
