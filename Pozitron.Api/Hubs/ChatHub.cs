@@ -84,9 +84,23 @@ public class ChatHub : Hub
 
         if (chat != null && chat.Type != ChatType.Direct && chat.AutoModerationEnabled)
         {
-            var moderation = await _moderation.EvaluateAsync(content);
+            var moderation = await _moderation.EvaluateAsync(content, chat.ModerationThreshold, chat.BlockProfanity);
             if (moderation.IsUnwanted)
             {
+                var preview = content.Length > 160 ? content[..160] + "…" : content;
+                _context.ModerationLogs.Add(new ModerationLog
+                {
+                    ChatId = chatGuid,
+                    UserId = userId,
+                    Username = user.Username,
+                    ContentPreview = preview,
+                    Category = moderation.Category,
+                    Score = moderation.Score,
+                    Reason = moderation.Reason,
+                    CreatedAt = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
+
                 await Clients.Caller.SendAsync("MessageModerated", new
                 {
                     chatId,
@@ -223,7 +237,7 @@ public class ChatHub : Hub
         var userId = Guid.Parse(Context.User!.FindFirst(ClaimTypes.NameIdentifier)!.Value);
         var msgGuid = Guid.Parse(messageId);
 
-        // Если уже такая же реакция — удаляем (toggle)
+        // Если уже такая же реакция - удаляем (toggle)
         var existing = await _context.MessageReactions
             .FirstOrDefaultAsync(r => r.MessageId == msgGuid && r.UserId == userId && r.Emoji == emoji);
 

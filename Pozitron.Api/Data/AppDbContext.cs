@@ -23,6 +23,7 @@ namespace Pozitron.Api.Data
         public DbSet<UserAvatar> UserAvatars => Set<UserAvatar>();
         public DbSet<PushSubscriptionEntity> PushSubscriptions => Set<PushSubscriptionEntity>();
         public DbSet<AppRelease> AppReleases => Set<AppRelease>();
+        public DbSet<ModerationLog> ModerationLogs => Set<ModerationLog>();
 
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -8,5 +8,9 @@ public record ModerationResult(
 
 public interface IMessageModerationService
 {
-    Task<ModerationResult> EvaluateAsync(string content, CancellationToken cancellationToken = default);
+    Task<ModerationResult> EvaluateAsync(
+        string content,
+        double threshold = 0.65,
+        bool blockProfanity = false,
+        CancellationToken cancellationToken = default);
 }

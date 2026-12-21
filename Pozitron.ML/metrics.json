@@ -1,0 +1,30 @@
+{
+  "best_model": "SGDClassifier_LogLoss",
+  "dataset_size": 40400,
+  "models": {
+    "LogisticRegression": {
+      "precision_at_0.65": 0.91,
+      "recall_at_0.65": 0.7285,
+      "f1_at_0.65": 0.8092,
+      "roc_auc": 0.9551,
+      "train_seconds": 1.72,
+      "inference_ms_per_msg": 0.0191
+    },
+    "SGDClassifier_LogLoss": {
+      "precision_at_0.65": 0.9068,
+      "recall_at_0.65": 0.7522,
+      "f1_at_0.65": 0.8223,
+      "roc_auc": 0.9571,
+      "train_seconds": 1.56,
+      "inference_ms_per_msg": 0.0192
+    },
+    "ComplementNB": {
+      "precision_at_0.65": 0.8867,
+      "recall_at_0.65": 0.7223,
+      "f1_at_0.65": 0.7961,
+      "roc_auc": 0.9411,
+      "train_seconds": 1.63,
+      "inference_ms_per_msg": 0.0195
+    }
+  }
+}

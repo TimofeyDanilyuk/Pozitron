@@ -473,6 +473,8 @@ public class ChatController : ControllerBase
             avatarUrl = chat.AvatarUrl,
             myRole = (int)me.Role,
             autoModerationEnabled = chat.AutoModerationEnabled,
+            moderationThreshold = chat.ModerationThreshold,
+            blockProfanity = chat.BlockProfanity,
             members = chat.Members
                 .OrderByDescending(m => m.Role)
                 .ThenBy(m => m.User!.Username)
@@ -649,11 +651,52 @@ public class ChatController : ControllerBase
         if (chat == null) return NotFound();
 
         chat.AutoModerationEnabled = req.Enabled;
+        if (req.Threshold.HasValue)
+        {
+            chat.ModerationThreshold = Math.Clamp(Math.Round(req.Threshold.Value, 2), 0.40, 0.90);
+        }
+        if (req.BlockProfanity.HasValue)
+        {
+            chat.BlockProfanity = req.BlockProfanity.Value;
+        }
         await _context.SaveChangesAsync();
-        return Ok(new { autoModerationEnabled = chat.AutoModerationEnabled });
+        return Ok(new
+        {
+            autoModerationEnabled = chat.AutoModerationEnabled,
+            moderationThreshold = chat.ModerationThreshold,
+            blockProfanity = chat.BlockProfanity
+        });
     }
 
-    public record UpdateAutoModerationRequest(bool Enabled);
+    [HttpGet("{chatId}/moderation/logs")]
+    public async Task<IActionResult> GetModerationLogs(Guid chatId)
+    {
+        var userId = CurrentUserId;
+        var me = await _context.ChatMembers.FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var logs = await _context.ModerationLogs
+            .AsNoTracking()
+            .Where(l => l.ChatId == chatId)
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(50)
+            .Select(l => new
+            {
+                id = l.Id,
+                userId = l.UserId,
+                username = l.Username,
+                contentPreview = l.ContentPreview,
+                category = l.Category,
+                score = l.Score,
+                reason = l.Reason,
+                createdAt = l.CreatedAt
+            })
+            .ToListAsync();
+
+        return Ok(logs);
+    }
+
+    public record UpdateAutoModerationRequest(bool Enabled, double? Threshold = null, bool? BlockProfanity = null);
 
     [HttpPost("{chatId}/pin")]
     public async Task<IActionResult> TogglePinChat(Guid chatId)

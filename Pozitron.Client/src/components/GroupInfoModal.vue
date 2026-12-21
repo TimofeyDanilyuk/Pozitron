@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { useChatStore } from '../store/chat';
 import { useAuthStore } from '../store/auth';
 import { useToast } from '../composables/useToast';
+import api from '../api';
 import { Camera, Users, UserPlus, Trash2, LogOut, X } from './icons';
 
 export interface GroupMemberInfo {
@@ -19,7 +20,20 @@ export interface GroupDetails {
   avatarUrl?: string;
   myRole: number;
   autoModerationEnabled?: boolean;
+  moderationThreshold?: number;
+  blockProfanity?: boolean;
   members: GroupMemberInfo[];
+}
+
+interface ModerationLogItem {
+  id: string;
+  userId: string;
+  username: string;
+  contentPreview: string;
+  category: string;
+  score: number;
+  reason: string;
+  createdAt: string;
 }
 
 const props = defineProps<{
@@ -46,6 +60,8 @@ watch(() => props.group, (g) => {
   if (g) {
     editName.value = g.name;
     addOpen.value = false;
+    logsOpen.value = false;
+    moderationLogs.value = [];
   }
 }, { immediate: true });
 
@@ -99,27 +115,75 @@ const onChangeRole = async (member: GroupMemberInfo, newRole: number) => {
 };
 
 const togglingModeration = ref(false);
-const onToggleAutoModeration = async () => {
+const logsOpen = ref(false);
+const logsLoading = ref(false);
+const moderationLogs = ref<ModerationLogItem[]>([]);
+
+const saveModerationSettings = async (enabled: boolean, threshold?: number, blockProfanity?: boolean) => {
   if (!props.group || !isAdmin.value || togglingModeration.value) return;
-  const next = !(props.group.autoModerationEnabled ?? true);
   togglingModeration.value = true;
   try {
-    const res = await fetch(`/api/chat/${props.group.id}/moderation`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${auth.token}`
-      },
-      body: JSON.stringify({ enabled: next })
+    const { data } = await api.put(`/chat/${props.group.id}/moderation`, {
+      enabled,
+      threshold,
+      blockProfanity
     });
-    if (!res.ok) throw new Error();
-    props.group.autoModerationEnabled = next;
-    showToast(next ? 'Автомодерация включена' : 'Автомодерация выключена', 'success');
+    props.group.autoModerationEnabled = data.autoModerationEnabled;
+    props.group.moderationThreshold = data.moderationThreshold;
+    props.group.blockProfanity = data.blockProfanity;
+    showToast(
+      blockProfanity !== undefined
+        ? (data.blockProfanity ? 'Фильтр мата включён' : 'Фильтр мата выключен')
+        : threshold !== undefined
+          ? 'Порог автомодерации обновлён'
+          : data.autoModerationEnabled
+            ? 'Автомодерация включена'
+            : 'Автомодерация выключена',
+      'success'
+    );
   } catch {
     showToast('Не удалось изменить настройку модерации', 'error');
   } finally {
     togglingModeration.value = false;
   }
+};
+
+const onToggleAutoModeration = () => {
+  if (!props.group) return;
+  const next = !(props.group.autoModerationEnabled ?? true);
+  saveModerationSettings(next, props.group.moderationThreshold ?? 0.65, undefined);
+};
+
+const onThresholdChange = (e: Event) => {
+  if (!props.group) return;
+  const val = Number((e.target as HTMLSelectElement).value);
+  saveModerationSettings(props.group.autoModerationEnabled ?? true, val, undefined);
+};
+
+const onToggleBlockProfanity = () => {
+  if (!props.group) return;
+  const next = !(props.group.blockProfanity ?? false);
+  saveModerationSettings(props.group.autoModerationEnabled ?? true, undefined, next);
+};
+
+const toggleModerationLogs = async () => {
+  if (!props.group || !isAdmin.value) return;
+  logsOpen.value = !logsOpen.value;
+  if (!logsOpen.value) return;
+  logsLoading.value = true;
+  try {
+    const { data } = await api.get<ModerationLogItem[]>(`/chat/${props.group.id}/moderation/logs`);
+    moderationLogs.value = data;
+  } catch {
+    showToast('Не удалось загрузить журнал модерации', 'error');
+  } finally {
+    logsLoading.value = false;
+  }
+};
+
+const formatLogTime = (iso: string) => {
+  const d = new Date(iso);
+  return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 };
 
 const onAddUser = async (userId: string) => {
@@ -195,27 +259,90 @@ const roleLabel = (role: number) =>
           </div>
 
           <!-- Автоматическая модерация -->
-          <div class="flex items-center justify-between gap-3 p-3 rounded-lg surface-subtle border border-(--border-hairline)">
-            <div class="min-w-0">
-              <p class="text-xs font-semibold">Автоматическая модерация</p>
-              <p class="text-[11px] text-(--text-muted)">
-                Блокировка спама и токсичных сообщений в реальном времени
-              </p>
+          <div class="p-3 rounded-lg surface-subtle border border-(--border-hairline) space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold">Автоматическая модерация</p>
+                <p class="text-[11px] text-(--text-muted)">
+                  Блокировка спама и токсичных сообщений в реальном времени
+                </p>
+              </div>
+              <button v-if="isAdmin"
+                      @click="onToggleAutoModeration"
+                      :disabled="togglingModeration"
+                      :class="[
+                        'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors disabled:opacity-50',
+                        (group.autoModerationEnabled ?? true)
+                          ? 'bg-(--chat-accent) text-white'
+                          : 'surface-sheet border border-(--border-hairline) text-(--text-secondary)'
+                      ]">
+                {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
+              </button>
+              <span v-else class="text-xs px-2.5 py-1 rounded-lg surface-sheet border border-(--border-hairline) text-(--text-muted) shrink-0">
+                {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
+              </span>
             </div>
-            <button v-if="isAdmin"
-                    @click="onToggleAutoModeration"
-                    :disabled="togglingModeration"
-                    :class="[
-                      'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors disabled:opacity-50',
-                      (group.autoModerationEnabled ?? true)
-                        ? 'bg-(--chat-accent) text-white'
-                        : 'surface-sheet border border-(--border-hairline) text-(--text-secondary)'
-                    ]">
-              {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
-            </button>
-            <span v-else class="text-xs px-2.5 py-1 rounded-lg surface-sheet border border-(--border-hairline) text-(--text-muted) shrink-0">
-              {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
-            </span>
+
+            <div class="flex items-center justify-between gap-3 pt-2 border-t border-(--border-hairline)">
+              <div class="min-w-0">
+                <p class="text-xs font-medium">Фильтр нецензурной лексики</p>
+                <p class="text-[11px] text-(--text-muted)">
+                  Жёсткая блокировка мата независимо от порога ML
+                </p>
+              </div>
+              <button v-if="isAdmin"
+                      @click="onToggleBlockProfanity"
+                      :disabled="togglingModeration"
+                      :class="[
+                        'px-3 py-1 rounded-lg text-xs font-semibold shrink-0 transition-colors disabled:opacity-50',
+                        (group.blockProfanity ?? false)
+                          ? 'bg-(--chat-accent) text-white'
+                          : 'surface-sheet border border-(--border-hairline) text-(--text-secondary)'
+                      ]">
+                {{ (group.blockProfanity ?? false) ? 'Включён' : 'Выключен' }}
+              </button>
+              <span v-else class="text-xs px-2.5 py-1 rounded-lg surface-sheet border border-(--border-hairline) text-(--text-muted) shrink-0">
+                {{ (group.blockProfanity ?? false) ? 'Включён' : 'Выключен' }}
+              </span>
+            </div>
+
+            <div v-if="isAdmin" class="flex items-center justify-between gap-2 pt-2 border-t border-(--border-hairline)">
+              <span class="text-xs text-(--text-secondary)">Строгость фильтра:</span>
+              <select :value="group.moderationThreshold ?? 0.65"
+                      :disabled="togglingModeration"
+                      @change="onThresholdChange"
+                      class="text-xs surface-sheet border border-(--border-hairline) rounded-md px-2 py-1 outline-none disabled:opacity-50">
+                <option :value="0.8">Мягкий (0.80)</option>
+                <option :value="0.65">Стандартный (0.65)</option>
+                <option :value="0.5">Строгий (0.50)</option>
+              </select>
+            </div>
+
+            <div v-if="isAdmin" class="pt-1">
+              <button @click="toggleModerationLogs"
+                      class="text-xs font-medium text-(--chat-accent) hover:underline">
+                {{ logsOpen ? 'Скрыть журнал модерации' : 'Журнал модерации' }}
+              </button>
+
+              <div v-if="logsOpen" class="mt-2 space-y-1.5 max-h-48 overflow-y-auto thin-scroll">
+                <div v-if="logsLoading" class="text-xs text-(--text-muted) py-2 text-center">
+                  Загрузка журнала...
+                </div>
+                <div v-else-if="moderationLogs.length === 0" class="text-xs text-(--text-muted) py-2 text-center">
+                  Заблокированных сообщений пока нет
+                </div>
+                <div v-else v-for="item in moderationLogs" :key="item.id"
+                     class="p-2 rounded-md surface-sheet border border-(--border-hairline) text-xs space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-semibold truncate">{{ item.username }}</span>
+                    <span class="text-[11px] text-(--text-muted) shrink-0">
+                      {{ formatLogTime(item.createdAt) }} · риск {{ item.score.toFixed(2) }}
+                    </span>
+                  </div>
+                  <p class="text-(--text-secondary) wrap-break-word">{{ item.contentPreview }}</p>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Участники -->

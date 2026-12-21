@@ -7,6 +7,8 @@ public class Chat
     public string? Name { get; set; } // для общего канала и групп
     public string? AvatarUrl { get; set; }
     public bool AutoModerationEnabled { get; set; } = true;
+    public double ModerationThreshold { get; set; } = 0.65;
+    public bool BlockProfanity { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<ChatMember> Members { get; set; } = new();

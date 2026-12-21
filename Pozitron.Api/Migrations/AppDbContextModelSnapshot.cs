@@ -50,11 +50,20 @@ namespace Pozitron.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AutoModerationEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("AvatarUrl")
                         .HasColumnType("text");
 
+                    b.Property<bool>("BlockProfanity")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("ModerationThreshold")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("Name")
                         .HasColumnType("text");
@@ -165,6 +174,45 @@ namespace Pozitron.Api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("MessageReactions");
+                });
+
+            modelBuilder.Entity("Pozitron.Api.Entitites.ModerationLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ChatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentPreview")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double>("Score")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ModerationLogs");
                 });
 
             modelBuilder.Entity("Pozitron.Api.Entitites.PushSubscriptionEntity", b =>
