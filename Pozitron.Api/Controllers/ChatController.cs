@@ -744,11 +744,54 @@ public class ChatController : ControllerBase
                 category = l.Category,
                 score = l.Score,
                 reason = l.Reason,
+                isFalsePositive = l.IsFalsePositive,
                 createdAt = l.CreatedAt
             })
             .ToListAsync();
 
         return Ok(logs);
+    }
+
+    [HttpPost("{chatId}/moderation/logs/{logId}/false-positive")]
+    public async Task<IActionResult> ToggleFalsePositive(Guid chatId, Guid logId)
+    {
+        var userId = CurrentUserId;
+        var me = await _context.ChatMembers.FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var log = await _context.ModerationLogs.FirstOrDefaultAsync(l => l.Id == logId && l.ChatId == chatId);
+        if (log == null) return NotFound();
+
+        log.IsFalsePositive = !log.IsFalsePositive;
+        await _context.SaveChangesAsync();
+
+        return Ok(new { id = log.Id, isFalsePositive = log.IsFalsePositive });
+    }
+
+    [HttpGet("{chatId}/moderation/logs/export")]
+    public async Task<IActionResult> ExportModerationLogsCsv(Guid chatId)
+    {
+        var userId = CurrentUserId;
+        var me = await _context.ChatMembers.FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var logs = await _context.ModerationLogs
+            .AsNoTracking()
+            .Where(l => l.ChatId == chatId)
+            .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("text,label,score,category,is_false_positive");
+        foreach (var l in logs)
+        {
+            var escaped = l.ContentPreview.Replace("\"", "\"\"").Replace("\r", " ").Replace("\n", " ");
+            var label = l.IsFalsePositive ? 0 : 1;
+            sb.AppendLine($"\"{escaped}\",{label},{l.Score.ToString(System.Globalization.CultureInfo.InvariantCulture)},{l.Category},{(l.IsFalsePositive ? "true" : "false")}");
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        return File(bytes, "text/csv; charset=utf-8", $"moderation_{chatId:N}.csv");
     }
 
     [HttpPost("{chatId}/invite")]
@@ -877,7 +920,11 @@ public class ChatController : ControllerBase
     }
     [RequestSizeLimit(52_428_800)]
     [HttpPost("{chatId}/upload")]
-    public async Task<IActionResult> UploadAttachment(Guid chatId, IFormFile file, [FromForm] string? replyToMessageId = null)
+    public async Task<IActionResult> UploadAttachment(
+        Guid chatId,
+        IFormFile file,
+        [FromForm] string? replyToMessageId = null,
+        [FromForm] string? caption = null)
     {
         var userId = CurrentUserId;
         var user = await _context.Users.FindAsync(userId);
@@ -904,6 +951,33 @@ public class ChatController : ControllerBase
 
         if (!await HasValidMagicBytesAsync(file, ext))
             return BadRequest("Содержимое файла не соответствует его формату");
+
+        var trimmedCaption = caption?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(trimmedCaption))
+        {
+            var chat = await _context.Chats.AsNoTracking().FirstOrDefaultAsync(c => c.Id == chatId);
+            if (chat != null && chat.Type != ChatType.Direct && chat.AutoModerationEnabled)
+            {
+                var moderation = await _moderation.EvaluateAsync(trimmedCaption, chat.ModerationThreshold, chat.BlockProfanity);
+                if (moderation.IsUnwanted)
+                {
+                    var preview = trimmedCaption.Length > 160 ? trimmedCaption[..160] + "…" : trimmedCaption;
+                    _context.ModerationLogs.Add(new ModerationLog
+                    {
+                        ChatId = chatId,
+                        UserId = userId,
+                        Username = user.Username,
+                        ContentPreview = preview,
+                        Category = moderation.Category,
+                        Score = moderation.Score,
+                        Reason = moderation.Reason,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                    await _context.SaveChangesAsync();
+                    return BadRequest($"Подпись отклонена: {moderation.Reason} (риск {moderation.Score:0.00})");
+                }
+            }
+        }
 
         var rootPath = Environment.GetEnvironmentVariable("UPLOAD_PATH")
             ?? Path.Combine(_environment.WebRootPath ?? Directory.GetCurrentDirectory(), "uploads");
@@ -956,8 +1030,7 @@ public class ChatController : ControllerBase
             ChatId = chatId,
             UserId = userId,
             Content = isAudio ? "Голосовое"
-                    : isVideo ? "Видео"
-                    : isImage ? "Изображение"
+                    : (isVideo || isImage) ? trimmedCaption
                     : safeOriginalName,
             AttachmentUrl = attachmentUrl,
             Type = messageType,

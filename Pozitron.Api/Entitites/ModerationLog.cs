@@ -10,5 +10,6 @@ public class ModerationLog
     public string Category { get; set; } = string.Empty;
     public double Score { get; set; }
     public string Reason { get; set; } = string.Empty;
+    public bool IsFalsePositive { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
