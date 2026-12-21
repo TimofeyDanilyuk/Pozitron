@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { Chat } from '../store/chat';
+import { useChatStore, type Chat } from '../store/chat';
 import { parseLastMessage } from '../utils/chatFormat';
 import {
   Globe,
@@ -32,7 +32,9 @@ const emit = defineEmits<{
   openSplit: [chat: Chat];
 }>();
 
+const chat = useChatStore();
 const lastMsg = computed(() => parseLastMessage(props.chatItem.lastMessage));
+const draftText = computed(() => (!props.active ? (chat.drafts[props.chatItem.id] || '').trim() : ''));
 </script>
 
 <template>
@@ -77,12 +79,18 @@ const lastMsg = computed(() => parseLastMessage(props.chatItem.lastMessage));
         <BellOff v-if="isMuted" class="w-3 h-3 text-(--text-muted) shrink-0" title="Уведомления отключены" />
       </div>
       <p :class="[compact ? 'text-[11px] leading-tight' : 'text-xs mt-0.5', 'text-(--text-muted) truncate flex items-center gap-1']">
-        <ImageIcon v-if="lastMsg.icon === 'image'" class="w-3 h-3 shrink-0" />
-        <Video v-else-if="lastMsg.icon === 'video'" class="w-3 h-3 shrink-0" />
-        <Mic v-else-if="lastMsg.icon === 'voice'" class="w-3 h-3 shrink-0" />
-        <Sticker v-else-if="lastMsg.icon === 'sticker'" class="w-3 h-3 shrink-0" />
-        <FileText v-else-if="lastMsg.icon === 'file'" class="w-3 h-3 shrink-0" />
-        <span class="truncate">{{ lastMsg.label }}</span>
+        <template v-if="draftText">
+          <span class="text-(--danger) font-medium shrink-0">Черновик:</span>
+          <span class="truncate">{{ draftText }}</span>
+        </template>
+        <template v-else>
+          <ImageIcon v-if="lastMsg.icon === 'image'" class="w-3 h-3 shrink-0" />
+          <Video v-else-if="lastMsg.icon === 'video'" class="w-3 h-3 shrink-0" />
+          <Mic v-else-if="lastMsg.icon === 'voice'" class="w-3 h-3 shrink-0" />
+          <Sticker v-else-if="lastMsg.icon === 'sticker'" class="w-3 h-3 shrink-0" />
+          <FileText v-else-if="lastMsg.icon === 'file'" class="w-3 h-3 shrink-0" />
+          <span class="truncate">{{ lastMsg.label }}</span>
+        </template>
       </p>
     </div>
 

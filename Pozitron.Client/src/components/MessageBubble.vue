@@ -164,7 +164,7 @@ const forwardedData = computed(() => {
          :class="['flex flex-wrap gap-1 mt-1.5', isOwn ? 'justify-end' : 'justify-start']">
       <button v-for="r in msg.reactions" :key="r.emoji"
               @click="addReaction(msg.id, r.emoji)"
-              :class="['flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs transition-colors border']"
+              :class="['flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs transition-transform active:scale-95 border']"
               :style="r.userIds.some(id => id.toLowerCase() === currentUserId.toLowerCase()) ? {
                 background: 'rgba(var(--chat-accent-rgb), 0.16)',
                 borderColor: 'var(--chat-accent)',

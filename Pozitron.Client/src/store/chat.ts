@@ -81,6 +81,7 @@ export const useChatStore = defineStore('chat', {
     loadingMessages: {} as Record<string, boolean>,
     unreadAnchorByChat: {} as Record<string, string | null>,
     lastSentDraft: null as { chatId: string; text: string } | null,
+    drafts: JSON.parse(localStorage.getItem('pozitron_drafts') || '{}') as Record<string, string>,
     moderationNotice: null as { chatId: string; category: string; score: number; reason: string; originalText?: string } | null,
   }),
 
@@ -378,6 +379,15 @@ export const useChatStore = defineStore('chat', {
 
     clearModerationNotice() {
       this.moderationNotice = null;
+    },
+
+    setDraft(chatId: string, text: string) {
+      if (text && text.trim().length > 0) {
+        this.drafts[chatId] = text;
+      } else {
+        delete this.drafts[chatId];
+      }
+      localStorage.setItem('pozitron_drafts', JSON.stringify(this.drafts));
     },
 
     async sendSticker(stickerId: string, targetChatId?: string) {

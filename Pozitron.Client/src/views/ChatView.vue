@@ -78,11 +78,35 @@ const { resolveUrl, getResolvedUrl } = useBlobCache();
 
 const isProfileOpen = ref(false);
 const messageInput = ref('');
+const isDraggingFiles = ref(false);
+let dragCounter = 0;
+let replyNavIndex = -1;
 
 watch(() => chat.moderationNotice, (notice) => {
   if (notice?.originalText && chat.activeChat?.id === notice.chatId && !messageInput.value.trim()) {
     messageInput.value = notice.originalText;
   }
+});
+
+watch(() => chat.activeChat?.id, (newId) => {
+  replyNavIndex = -1;
+  if (!newId) {
+    messageInput.value = '';
+    return;
+  }
+  if (!editingMessage.value) {
+    messageInput.value = chat.drafts[newId] || '';
+  }
+});
+
+watch(messageInput, (val) => {
+  if (chat.activeChat && !editingMessage.value) {
+    chat.setDraft(chat.activeChat.id, val);
+  }
+});
+
+watch(() => chat.replyingTo, (val) => {
+  if (!val) replyNavIndex = -1;
 });
 const messagesEnd = ref<HTMLElement | null>(null);
 const messagesContainer = ref<HTMLElement | null>(null);
@@ -234,6 +258,7 @@ const onMessageTouchMove = (event: TouchEvent, msg: any) => {
     swipeOffset.value = clamped;
     if (clamped <= -52 && !swipeTriggered) {
       swipeTriggered = true;
+      navigator.vibrate?.(12);
       chat.setReply(msg);
     }
   } else if (Math.abs(dy) > 10) {
@@ -497,6 +522,64 @@ const onAttachmentSelected = (event: Event) => {
   target.value = '';
 };
 
+const onDragEnter = (e: DragEvent) => {
+  if (!chat.activeChat || !e.dataTransfer?.types?.includes('Files')) return;
+  dragCounter++;
+  isDraggingFiles.value = true;
+};
+
+const onDragOver = (e: DragEvent) => {
+  if (!chat.activeChat || !e.dataTransfer?.types?.includes('Files')) return;
+  e.dataTransfer.dropEffect = 'copy';
+};
+
+const onDragLeave = () => {
+  dragCounter = Math.max(0, dragCounter - 1);
+  if (dragCounter === 0) isDraggingFiles.value = false;
+};
+
+const onDropFiles = (e: DragEvent) => {
+  dragCounter = 0;
+  isDraggingFiles.value = false;
+  if (!chat.activeChat || !e.dataTransfer?.files?.length) return;
+  if (!appendPendingFiles(e.dataTransfer.files, pendingFiles.value, 10)) {
+    showToast('Можно прикрепить максимум 10 файлов', 'error');
+  }
+};
+
+const onComposerPaste = (e: ClipboardEvent) => {
+  const files = e.clipboardData?.files;
+  if (!files || files.length === 0) return;
+  e.preventDefault();
+  if (!appendPendingFiles(files, pendingFiles.value, 10)) {
+    showToast('Можно прикрепить максимум 10 файлов', 'error');
+  }
+};
+
+const copyEmptyGroupInvite = async () => {
+  if (!chat.activeChat || chat.activeChat.type !== 2) return;
+  try {
+    const { data } = await api.post(`/chat/${chat.activeChat.id}/invite`);
+    const url = `${window.location.origin}/join/${data.inviteCode}`;
+    await navigator.clipboard.writeText(url).catch(() => {});
+    showToast('Ссылка-приглашение скопирована', 'success');
+  } catch {
+    showToast('Не удалось создать ссылку', 'error');
+  }
+};
+
+const isCompactMessage = (idx: number): boolean => {
+  if (idx <= 0) return false;
+  const cur = groupedMainMessages.value[idx];
+  const prev = groupedMainMessages.value[idx - 1];
+  if (!cur || !prev || cur.kind !== 'single' || prev.kind !== 'single') return false;
+  if (cur.msg.type === 'System' || prev.msg.type === 'System') return false;
+  if (cur.msg.userId !== prev.msg.userId) return false;
+  if (shouldShowDateDivider(idx)) return false;
+  const diffMs = new Date(cur.msg.sentAt).getTime() - new Date(prev.msg.sentAt).getTime();
+  return diffMs >= 0 && diffMs < 5 * 60 * 1000;
+};
+
 const isAddContactsOpen = ref(false);
 
 const groupedMainMessages = computed(() =>
@@ -603,12 +686,35 @@ onMounted(async () => {
   checkAppUpdates();
   // Не открываем чат автоматически, чтобы пользователь выбирал сам
 
-  // Закрытие чата по Escape
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !isProfileOpen.value && !isAddContactsOpen.value && !stickerPackModal.value && !isCreateGroupOpen.value && !avatarCropUrl.value && !attachmentsModal.value && !peerProfileModal.value && !isAllChatsOpen.value) {
-      chat.activeChat = null;
-      mobileView.value = 'list';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      isAllChatsOpen.value = true;
+      return;
     }
+    if (e.key !== 'Escape') return;
+    if (isProfileOpen.value || isAddContactsOpen.value || stickerPackModal.value || isCreateGroupOpen.value || avatarCropUrl.value || attachmentsModal.value || peerProfileModal.value || isAllChatsOpen.value) return;
+    if (isChatEmojiPickerOpen.value || isStickerPickerOpen.value || contextMenu.value) {
+      isChatEmojiPickerOpen.value = false;
+      isStickerPickerOpen.value = false;
+      closeContextMenu();
+      return;
+    }
+    if (editingMessage.value) {
+      cancelEditing();
+      return;
+    }
+    if (chat.replyingTo) {
+      chat.setReply(null);
+      return;
+    }
+    if (isSelecting.value) {
+      isSelecting.value = false;
+      selectedMessages.value = new Set();
+      return;
+    }
+    chat.activeChat = null;
+    mobileView.value = 'list';
   });
 });
 onUnmounted(() => chat.disconnect());
@@ -660,13 +766,53 @@ const sendMessage = async () => {
   if (messageInput.value.trim()) {
     const text = messageInput.value;
     messageInput.value = '';
-    if (chat.activeChat) chat.sendActivity(chat.activeChat.id, 'idle');
+    if (chat.activeChat) {
+      chat.setDraft(chat.activeChat.id, '');
+      chat.sendActivity(chat.activeChat.id, 'idle');
+    }
     await chat.sendMessage(text);
   }
+  replyNavIndex = -1;
   scrollToBottom();
 };
 const handleKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    const candidates = currentMessages.value.filter(m => m.type !== 'System');
+    if (candidates.length === 0) return;
+    if (e.key === 'ArrowUp') {
+      replyNavIndex = replyNavIndex < 0 ? candidates.length - 1 : Math.max(0, replyNavIndex - 1);
+    } else {
+      if (replyNavIndex < 0) return;
+      if (replyNavIndex >= candidates.length - 1) {
+        replyNavIndex = -1;
+        chat.setReply(null);
+        return;
+      }
+      replyNavIndex++;
+    }
+    const target = candidates[replyNavIndex];
+    if (target) {
+      chat.setReply(target);
+      scrollToMessage(target.id);
+    }
+    return;
+  }
+  if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !messageInput.value.trim() && !editingMessage.value) {
+    const myLast = [...currentMessages.value]
+      .reverse()
+      .find(m => m.userId === auth.user?.id && m.type === 'Text');
+    if (myLast) {
+      e.preventDefault();
+      editingMessage.value = { id: myLast.id, chatId: myLast.chatId };
+      messageInput.value = myLast.content || '';
+    }
+  }
 };
 const handleLogout = () => { chat.disconnect(); auth.logout(); router.push('/'); };
 const startDm = async (userId: string) => {
@@ -898,7 +1044,21 @@ const requestNotificationPermission = async () => {
       @start-dm="startDm"
     />
 
-    <main :class="['flex-1 flex-col surface-sheet rounded-xl relative overflow-hidden min-w-0 min-h-0', (!chat.activeChat || mobileView === 'list') ? 'hidden md:flex' : 'flex']">
+    <main
+      @dragenter.prevent="onDragEnter"
+      @dragover.prevent="onDragOver"
+      @dragleave="onDragLeave"
+      @drop.prevent="onDropFiles"
+      :class="['flex-1 flex-col surface-sheet rounded-xl relative overflow-hidden min-w-0 min-h-0', (!chat.activeChat || mobileView === 'list') ? 'hidden md:flex' : 'flex']"
+    >
+      <div v-if="isDraggingFiles"
+           class="absolute inset-0 z-40 bg-(--sheet-bg)/92 border-2 border-dashed border-(--chat-accent) rounded-xl flex items-center justify-center pointer-events-none">
+        <div class="text-center space-y-1.5">
+          <Paperclip class="w-8 h-8 text-(--chat-accent) mx-auto" />
+          <p class="text-sm font-semibold text-(--text-ink)">Перетащите файлы сюда, чтобы прикрепить</p>
+          <p class="text-xs text-(--text-muted)">До 10 файлов за раз</p>
+        </div>
+      </div>
 
       <header class="px-3 sm:px-4 py-3 border-b border-(--border-hairline) flex items-center justify-between gap-2 z-10 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
@@ -1020,8 +1180,13 @@ const requestNotificationPermission = async () => {
           <div v-if="chat.loadingMore" class="flex justify-center py-2">
             <div class="h-6 w-32 rounded-md bg-(--sheet-subtle) animate-pulse"></div>
           </div>
-          <div v-if="currentMessages.length === 0" class="flex justify-center pt-10 text-(--text-muted) opacity-60">
-            <p class="text-sm">Сообщений пока нет</p>
+          <div v-if="currentMessages.length === 0" class="flex flex-col items-center justify-center pt-12 gap-3 text-(--text-muted)">
+            <p class="text-sm opacity-75">Сообщений пока нет</p>
+            <button v-if="chat.activeChat && chat.activeChat.type === 2 && (chat.activeChat.myRole ?? 0) === 2"
+                    @click="copyEmptyGroupInvite"
+                    class="px-3.5 py-2 rounded-lg bg-(--chat-accent)/15 text-(--chat-accent) hover:bg-(--chat-accent)/25 text-xs font-semibold transition-colors">
+              Скопировать ссылку-приглашение
+            </button>
           </div>
 
           <template v-for="(item, index) in groupedMainMessages" :key="item.id">
@@ -1142,7 +1307,8 @@ const requestNotificationPermission = async () => {
 
             <!-- Одиночное сообщение -->
             <div v-else :id="`msg-${item.msg.id}`"
-                 :class="['flex gap-2 items-start transition-colors rounded-xl px-1',
+                 :class="['flex gap-2 items-start transition-colors rounded-xl px-1 msg-appear',
+                   isCompactMessage(index) ? '-mt-2' : '',
                    item.msg.userId === auth.user?.id ? 'flex-row-reverse' : '',
                    isSelecting && selectedMessages.has(item.msg.id) ? 'bg-(--chat-accent)/15' : '']"
                  @click="isSelecting ? toggleSelectMessage(item.msg.id) : null">
@@ -1156,11 +1322,12 @@ const requestNotificationPermission = async () => {
                   <path d="M13.5 3.5L6 11L2.5 7.5L1.5 8.5L6 13L14.5 4.5L13.5 3.5Z"/>
                 </svg>
               </div>
-              <img v-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5 cursor-pointer hover:opacity-85">
+              <div v-if="isCompactMessage(index)" class="w-7 shrink-0"></div>
+              <img v-else-if="item.msg.avatarUrl" :src="item.msg.avatarUrl" @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg object-cover shrink-0 mt-4.5 cursor-pointer hover:opacity-85">
               <div v-else @click.stop="openPeerProfile(item.msg)" class="w-7 h-7 rounded-lg bg-(--chat-accent) flex items-center justify-center text-xs font-bold shrink-0 mt-4.5 text-white cursor-pointer hover:opacity-85">{{ item.msg.username?.[0]?.toUpperCase() }}</div>
 
               <div :class="['flex flex-col gap-0.5 max-w-xs sm:max-w-sm', item.msg.userId === auth.user?.id ? 'items-end' : 'items-start']">
-                <span class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
+                <span v-if="!isCompactMessage(index)" class="text-[10px] leading-4 text-(--text-muted) px-1">{{ item.msg.emojiPrefix }} {{ item.msg.username }} · {{ formatTime(item.msg.sentAt) }}</span>
                 <div @contextmenu.prevent="showContextMenu($event, item.msg)"
                      @touchstart="onMessageLongPress($event, item.msg)"
                      @touchend="onMessageLongPressCancel"
@@ -1195,10 +1362,10 @@ const requestNotificationPermission = async () => {
 
       <!-- Кнопка вниз -->
       <Transition name="fade">
-        <button v-if="showScrollButton && !isSelecting && !chat.replyingTo" @click="scrollToBottomSmooth"
-                class="absolute bottom-24 right-5 z-20 w-10 h-10 rounded-full bg-(--chat-accent) hover:opacity-90 text-white flex items-center justify-center transition-opacity">
+        <button v-if="showScrollButton && !isSelecting" @click="scrollToBottomSmooth"
+                class="absolute bottom-24 right-5 z-20 w-10 h-10 rounded-full bg-(--chat-accent) hover:opacity-90 text-white shadow-(--shadow-float) flex items-center justify-center transition-transform active:scale-95">
           <span v-if="chat.activeChat && chat.activeChat.unreadCount > 0"
-                class="absolute -top-2 -right-1 min-w-5 h-5 px-1 rounded bg-(--chat-accent) border border-(--sheet-bg) text-white text-[10px] font-bold flex items-center justify-center">
+                class="absolute -top-2 -right-1 min-w-5 h-5 px-1 rounded-full bg-(--chat-accent) border border-(--sheet-bg) text-white text-[10px] font-bold flex items-center justify-center">
             {{ chat.activeChat.unreadCount > 99 ? '99+' : chat.activeChat.unreadCount }}
           </span>
           <ArrowDown class="w-5 h-5" />
@@ -1360,7 +1527,7 @@ const requestNotificationPermission = async () => {
               <Smile class="w-5 h-5" />
             </button>
 
-            <textarea v-model="messageInput" @input="onMessageInputTyping" @keydown="handleKeydown"
+            <textarea v-model="messageInput" @input="onMessageInputTyping" @keydown="handleKeydown" @paste="onComposerPaste"
                       :placeholder="chat.activeChat ? 'Сообщение...' : 'Выберите чат...'"
                       :disabled="!chat.activeChat" rows="1"
                       class="flex-1 min-w-0 bg-transparent border-none px-2 py-2 outline-none text-sm leading-tight placeholder:text-(--text-muted) placeholder:truncate select-text disabled:opacity-40 resize-none max-h-32 overflow-y-auto thin-scroll text-(--text-ink)"

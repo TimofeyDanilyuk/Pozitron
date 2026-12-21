@@ -72,10 +72,18 @@ const onOpenContact = (c: Chat) => {
 
 const onRemoveContact = async (c: Chat) => {
   if (!c.otherUserId || busyUserId.value) return;
-  busyUserId.value = c.otherUserId;
+  const removedId = c.otherUserId;
+  busyUserId.value = removedId;
   try {
-    await chat.removeContact(c.otherUserId);
-    showToast('Контакт удалён', 'success');
+    await chat.removeContact(removedId);
+    showToast('Контакт удалён', 'info', 5000, {
+      label: 'Отменить',
+      onClick: () => {
+        chat.addContact(removedId).catch(() => {
+          showToast('Не удалось вернуть контакт', 'error');
+        });
+      }
+    });
   } catch {
     showToast('Не удалось удалить контакт', 'error');
   } finally {
