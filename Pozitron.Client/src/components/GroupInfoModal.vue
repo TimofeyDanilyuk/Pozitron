@@ -18,6 +18,7 @@ export interface GroupDetails {
   name: string;
   avatarUrl?: string;
   myRole: number;
+  autoModerationEnabled?: boolean;
   members: GroupMemberInfo[];
 }
 
@@ -97,6 +98,30 @@ const onChangeRole = async (member: GroupMemberInfo, newRole: number) => {
   }
 };
 
+const togglingModeration = ref(false);
+const onToggleAutoModeration = async () => {
+  if (!props.group || !isAdmin.value || togglingModeration.value) return;
+  const next = !(props.group.autoModerationEnabled ?? true);
+  togglingModeration.value = true;
+  try {
+    const res = await fetch(`/api/chat/${props.group.id}/moderation`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${auth.token}`
+      },
+      body: JSON.stringify({ enabled: next })
+    });
+    if (!res.ok) throw new Error();
+    props.group.autoModerationEnabled = next;
+    showToast(next ? 'Автомодерация включена' : 'Автомодерация выключена', 'success');
+  } catch {
+    showToast('Не удалось изменить настройку модерации', 'error');
+  } finally {
+    togglingModeration.value = false;
+  }
+};
+
 const onAddUser = async (userId: string) => {
   if (!props.group) return;
   try {
@@ -167,6 +192,30 @@ const roleLabel = (role: number) =>
                 <p class="text-xs text-(--text-muted)">{{ group.members.length }} участн.</p>
               </div>
             </div>
+          </div>
+
+          <!-- Автоматическая модерация -->
+          <div class="flex items-center justify-between gap-3 p-3 rounded-lg surface-subtle border border-(--border-hairline)">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold">Автоматическая модерация</p>
+              <p class="text-[11px] text-(--text-muted)">
+                Блокировка спама и токсичных сообщений в реальном времени
+              </p>
+            </div>
+            <button v-if="isAdmin"
+                    @click="onToggleAutoModeration"
+                    :disabled="togglingModeration"
+                    :class="[
+                      'px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-colors disabled:opacity-50',
+                      (group.autoModerationEnabled ?? true)
+                        ? 'bg-(--chat-accent) text-white'
+                        : 'surface-sheet border border-(--border-hairline) text-(--text-secondary)'
+                    ]">
+              {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
+            </button>
+            <span v-else class="text-xs px-2.5 py-1 rounded-lg surface-sheet border border-(--border-hairline) text-(--text-muted) shrink-0">
+              {{ (group.autoModerationEnabled ?? true) ? 'Включена' : 'Выключена' }}
+            </span>
           </div>
 
           <!-- Участники -->

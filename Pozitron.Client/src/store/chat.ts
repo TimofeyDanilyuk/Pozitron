@@ -78,6 +78,7 @@ export const useChatStore = defineStore('chat', {
     loadingChats: false,
     loadingMessages: {} as Record<string, boolean>,
     unreadAnchorByChat: {} as Record<string, string | null>,
+    moderationNotice: null as { chatId: string; category: string; score: number; reason: string } | null,
   }),
 
   getters: {
@@ -120,6 +121,13 @@ export const useChatStore = defineStore('chat', {
         }
         const chat = this.chats.find(c => c.id === msg.chatId);
         if (chat) chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.type === 'File' ? (msg.content || 'Файл') : msg.content;
+      });
+
+      this.connection.on('MessageModerated', (notice: { chatId: string; category: string; score: number; reason: string }) => {
+        this.moderationNotice = notice;
+        setTimeout(() => {
+          if (this.moderationNotice === notice) this.moderationNotice = null;
+        }, 6000);
       });
 
       this.connection.on('OnlineUsers', (userIds: string[]) => {

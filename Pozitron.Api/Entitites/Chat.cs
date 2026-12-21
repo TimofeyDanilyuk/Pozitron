@@ -6,6 +6,7 @@ public class Chat
     public ChatType Type { get; set; }
     public string? Name { get; set; } // для общего канала и групп
     public string? AvatarUrl { get; set; }
+    public bool AutoModerationEnabled { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<ChatMember> Members { get; set; } = new();

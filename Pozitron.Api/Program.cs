@@ -27,6 +27,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddSignalR();
 builder.Services.AddScoped<Pozitron.Api.Services.WebPushService>();
+builder.Services.AddSingleton<Pozitron.Api.Services.IMessageModerationService, Pozitron.Api.Services.MessageModerationService>();
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;

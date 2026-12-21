@@ -826,6 +826,17 @@ const requestNotificationPermission = async () => {
   <div class="w-full h-dvh max-w-480 mx-auto p-2 sm:p-3 flex gap-2.5 text-(--text-ink) overflow-hidden font-sans select-none transition-colors duration-300 relative"
        :class="chatListPosition === 'left' ? 'flex-col md:flex-row' : 'flex-col'">
 
+    <!-- ===== УВЕДОМЛЕНИЕ АВТО-МОДЕРАЦИИ ===== -->
+    <div v-if="chat.moderationNotice"
+         class="fixed top-4 left-1/2 -translate-x-1/2 z-60 max-w-md w-[calc(100%-2rem)] rounded-xl border border-red-300 bg-red-50 dark:bg-red-950 dark:border-red-800 px-4 py-3 text-sm text-red-800 dark:text-red-200"
+         role="alert">
+      <div class="font-semibold">Сообщение не отправлено: сработала автоматическая модерация</div>
+      <div class="mt-0.5 opacity-90">
+        Причина: {{ chat.moderationNotice.reason || chat.moderationNotice.category }}
+        (оценка риска {{ chat.moderationNotice.score.toFixed(2) }})
+      </div>
+    </div>
+
     <!-- ===== ВЕРХНЯЯ / ЛЕВАЯ ЛЕНТА ЧАТОВ ===== -->
     <DesktopChatBar
       :chat-list-position="chatListPosition"

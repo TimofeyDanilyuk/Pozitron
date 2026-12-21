@@ -472,6 +472,7 @@ public class ChatController : ControllerBase
             name = chat.Name,
             avatarUrl = chat.AvatarUrl,
             myRole = (int)me.Role,
+            autoModerationEnabled = chat.AutoModerationEnabled,
             members = chat.Members
                 .OrderByDescending(m => m.Role)
                 .ThenBy(m => m.User!.Username)
@@ -636,6 +637,23 @@ public class ChatController : ControllerBase
         await NotifyUsersChatsUpdated(chat.Members.Select(m => m.UserId).Append(targetUserId));
         return Ok();
     }
+
+    [HttpPut("{chatId}/moderation")]
+    public async Task<IActionResult> ToggleAutoModeration(Guid chatId, [FromBody] UpdateAutoModerationRequest req)
+    {
+        var userId = CurrentUserId;
+        var me = await _context.ChatMembers.FirstOrDefaultAsync(cm => cm.ChatId == chatId && cm.UserId == userId);
+        if (me == null || me.Role != GroupRole.Admin) return Forbid();
+
+        var chat = await _context.Chats.FirstOrDefaultAsync(c => c.Id == chatId);
+        if (chat == null) return NotFound();
+
+        chat.AutoModerationEnabled = req.Enabled;
+        await _context.SaveChangesAsync();
+        return Ok(new { autoModerationEnabled = chat.AutoModerationEnabled });
+    }
+
+    public record UpdateAutoModerationRequest(bool Enabled);
 
     [HttpPost("{chatId}/pin")]
     public async Task<IActionResult> TogglePinChat(Guid chatId)
