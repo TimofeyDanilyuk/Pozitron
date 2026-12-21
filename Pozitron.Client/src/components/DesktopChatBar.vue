@@ -41,15 +41,22 @@ const router = useRouter();
 const { isDark, toggleTheme } = useTheme();
 
 const chatListFilter = ref('');
+const activeTab = ref<'all' | 'unread' | 'groups'>('all');
+
+const unreadChatsCount = computed(() => props.orderedChats.filter(c => c.unreadCount > 0).length);
 
 const isOnline = (userId?: string | null) => !!userId && chat.onlineUsers.includes(userId);
 
 const filteredPanelChats = computed(() => {
   const q = chatListFilter.value.trim().toLowerCase();
-  if (!q) return props.orderedChats;
-  return props.orderedChats.filter(
-    c => (c.name || '').toLowerCase().includes(q) || (c.lastMessage || '').toLowerCase().includes(q)
-  );
+  return props.orderedChats.filter(c => {
+    if (props.chatListPosition === 'left') {
+      if (activeTab.value === 'unread' && !(c.unreadCount > 0)) return false;
+      if (activeTab.value === 'groups' && c.type !== 0 && c.type !== 2) return false;
+    }
+    if (!q) return true;
+    return (c.name || '').toLowerCase().includes(q) || (c.lastMessage || '').toLowerCase().includes(q);
+  });
 });
 
 const sections = computed(() => splitChatSections(filteredPanelChats.value));
@@ -111,6 +118,26 @@ const sections = computed(() => splitChatSections(filteredPanelChats.value));
       <button v-if="chatListFilter" @click="chatListFilter = ''" title="Очистить"
               class="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded hover:bg-(--sheet-hover) flex items-center justify-center text-(--text-muted)">
         <X class="w-3 h-3" />
+      </button>
+    </div>
+
+    <!-- Вкладки фильтрации в боковом режиме -->
+    <div v-if="chatListPosition === 'left'" class="hidden md:grid grid-cols-3 gap-1 p-0.5 rounded-lg surface-subtle border border-(--border-hairline) shrink-0">
+      <button @click="activeTab = 'all'"
+              :class="['py-1 rounded-md text-[11px] font-medium transition-colors',
+                activeTab === 'all' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+        Все
+      </button>
+      <button @click="activeTab = 'unread'"
+              :class="['py-1 rounded-md text-[11px] font-medium transition-colors flex items-center justify-center gap-1',
+                activeTab === 'unread' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+        <span>Новые</span>
+        <span v-if="unreadChatsCount > 0" class="px-1 rounded bg-(--chat-accent) text-white text-[9px] font-bold leading-3.5">{{ unreadChatsCount }}</span>
+      </button>
+      <button @click="activeTab = 'groups'"
+              :class="['py-1 rounded-md text-[11px] font-medium transition-colors',
+                activeTab === 'groups' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+        Группы
       </button>
     </div>
 

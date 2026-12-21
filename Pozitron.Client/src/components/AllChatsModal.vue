@@ -22,6 +22,9 @@ const emit = defineEmits<{
 const chat = useChatStore();
 const searchQuery = ref('');
 const isSearchOpen = ref(false);
+const activeTab = ref<'all' | 'unread' | 'groups'>('all');
+
+const unreadChatsCount = computed(() => props.orderedChats.filter(c => c.unreadCount > 0).length);
 
 const onSearch = async () => {
   if (searchQuery.value.trim()) {
@@ -43,8 +46,12 @@ const isOnline = (userId?: string | null) => !!userId && chat.onlineUsers.includ
 
 const filteredChats = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return props.orderedChats;
-  return props.orderedChats.filter(c => (c.name || '').toLowerCase().includes(q));
+  return props.orderedChats.filter(c => {
+    if (activeTab.value === 'unread' && !(c.unreadCount > 0)) return false;
+    if (activeTab.value === 'groups' && c.type !== 0 && c.type !== 2) return false;
+    if (!q) return true;
+    return (c.name || '').toLowerCase().includes(q);
+  });
 });
 
 const contactChats = computed(() => filteredChats.value.filter(c => c.type === 1 && c.isContact));
@@ -80,7 +87,25 @@ const groupChats = computed(() => filteredChats.value.filter(c => c.type === 0 |
           </div>
         </div>
 
-        <div class="p-3 border-b border-(--border-hairline) relative">
+        <div class="p-3 border-b border-(--border-hairline) relative space-y-2.5">
+          <div class="grid grid-cols-3 gap-1 p-1 rounded-lg surface-subtle border border-(--border-hairline)">
+            <button @click="activeTab = 'all'"
+                    :class="['py-1 rounded-md text-xs font-medium transition-colors',
+                      activeTab === 'all' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+              Все
+            </button>
+            <button @click="activeTab = 'unread'"
+                    :class="['py-1 rounded-md text-xs font-medium transition-colors flex items-center justify-center gap-1.5',
+                      activeTab === 'unread' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+              <span>Непрочитанные</span>
+              <span v-if="unreadChatsCount > 0" class="px-1.5 rounded bg-(--chat-accent) text-white text-[10px] font-bold leading-4">{{ unreadChatsCount }}</span>
+            </button>
+            <button @click="activeTab = 'groups'"
+                    :class="['py-1 rounded-md text-xs font-medium transition-colors',
+                      activeTab === 'groups' ? 'bg-(--sheet-bg) text-(--text-ink)' : 'text-(--text-muted) hover:text-(--text-ink)']">
+              Группы
+            </button>
+          </div>
           <input v-model="searchQuery" @input="onSearch" type="text" placeholder="Найти пользователя или чат..."
                  class="w-full surface-subtle border border-(--border-hairline) rounded-lg px-3.5 py-2 text-sm outline-none focus:border-(--chat-accent) select-text text-(--text-ink)">
           <div v-if="isSearchOpen" class="mt-2 surface-subtle border border-(--border-hairline) rounded-lg overflow-hidden max-h-40 overflow-y-auto thin-scroll">

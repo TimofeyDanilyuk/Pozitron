@@ -38,6 +38,8 @@ export interface Chat {
   name?: string;
   avatarUrl?: string;
   lastMessage?: string;
+  lastMessageAt?: string | null;
+  otherUserLastSeenAt?: string | null;
   unreadCount: number;
   isPinned?: boolean;
   myRole?: number;
@@ -121,7 +123,18 @@ export const useChatStore = defineStore('chat', {
           }
         }
         const chat = this.chats.find(c => c.id === msg.chatId);
-        if (chat) chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.type === 'File' ? (msg.content || 'Файл') : msg.content;
+        if (chat) {
+          chat.lastMessage = msg.type === 'Sticker' ? 'Стикер' : msg.type === 'File' ? (msg.content || 'Файл') : msg.content;
+          chat.lastMessageAt = msg.sentAt;
+        }
+      });
+
+      this.connection.on('UserLastSeen', ({ userId, lastSeenAt }: { userId: string; lastSeenAt: string }) => {
+        for (const c of this.chats) {
+          if (c.otherUserId === userId) {
+            c.otherUserLastSeenAt = lastSeenAt;
+          }
+        }
       });
 
       this.connection.on('MessageModerated', (notice: { chatId: string; category: string; score: number; reason: string }) => {

@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useAuthStore } from '../store/auth';
 import { useChatStore } from '../store/chat';
 import api from '../api';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 import { useTheme } from '../composables/useTheme';
 import { useBlobCache } from '../composables/useBlobCache';
 import { useVoiceRecorder } from '../composables/useVoiceRecorder';
@@ -70,6 +70,7 @@ import {
 const auth = useAuthStore();
 const chat = useChatStore();
 const router = useRouter();
+const route = useRoute();
 const { showToast } = useToast();
 
 const { initTheme } = useTheme();
@@ -103,11 +104,32 @@ const toggleChatPin = async (chatId?: string | null) => {
 };
 const orderedChats = computed(() => {
   const all = [...chat.contactChats, ...chat.otherChats];
+  const byTimeDesc = (a: any, b: any) => {
+    const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    return tb - ta;
+  };
   return [
-    ...all.filter(c => c.isPinned),
-    ...all.filter(c => !c.isPinned)
+    ...all.filter(c => c.isPinned).sort(byTimeDesc),
+    ...all.filter(c => !c.isPinned).sort(byTimeDesc)
   ];
 });
+
+const formatLastSeen = (iso?: string | null) => {
+  if (!iso) return 'не в сети';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'не в сети';
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMin < 2) return 'был(а) только что';
+  if (diffMin < 60) return `был(а) ${diffMin} мин. назад`;
+  const now = new Date();
+  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `был(а) сегодня в ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `был(а) вчера в ${time}`;
+  return `был(а) ${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}`;
+};
 
 const mutedChats = ref<Set<string>>(new Set(JSON.parse(localStorage.getItem('mutedChats') || '[]')));
 const isChatMuted = (chatId?: string | null) => !!chatId && mutedChats.value.has(chatId);
@@ -559,6 +581,22 @@ onMounted(async () => {
   initTheme();
   await chat.connect();
   await chat.loadChats();
+  const inviteCode = (typeof route.params.code === 'string' && route.params.code)
+    || sessionStorage.getItem('pendingInviteCode');
+  if (inviteCode) {
+    sessionStorage.removeItem('pendingInviteCode');
+    try {
+      const { data } = await api.post(`/chat/join/${inviteCode}`);
+      await chat.loadChats();
+      const target = chat.chats.find(c => c.id === data.chatId);
+      if (target) await openChat(target);
+      showToast(data.alreadyMember ? 'Вы уже состоите в этой группе' : 'Вы присоединились к группе', 'success');
+    } catch (e: any) {
+      showToast(e?.response?.data || 'Ссылка-приглашение недействительна', 'error');
+    } finally {
+      if (route.name === 'join') router.replace('/chat');
+    }
+  }
   if (notificationPermission.value === 'granted') {
     subscribeToWebPush();
   }
@@ -894,7 +932,7 @@ const requestNotificationPermission = async () => {
               </div>
               <div v-else class="flex items-center gap-1.5 text-[11px] text-(--text-muted)">
                 <span :class="['w-1.5 h-1.5 rounded-full', isActiveChatOnline ? 'bg-(--status-online)' : 'bg-(--text-muted)']"></span>
-                <span>{{ isActiveChatOnline ? 'в сети' : 'не в сети' }}</span>
+                <span>{{ isActiveChatOnline ? 'в сети' : formatLastSeen(chat.activeChat.otherUserLastSeenAt) }}</span>
               </div>
             </div>
           </div>
@@ -1362,6 +1400,7 @@ const requestNotificationPermission = async () => {
     <AddContactsModal
       :open="isAddContactsOpen"
       @close="isAddContactsOpen = false"
+      @open-chat="openChat"
     />
 
     <!-- МОДАЛКА ПАКА -->

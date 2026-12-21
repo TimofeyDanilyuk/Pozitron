@@ -22,6 +22,7 @@ export interface GroupDetails {
   autoModerationEnabled?: boolean;
   moderationThreshold?: number;
   blockProfanity?: boolean;
+  inviteCode?: string | null;
   members: GroupMemberInfo[];
 }
 
@@ -160,6 +161,44 @@ const onThresholdChange = (e: Event) => {
   saveModerationSettings(props.group.autoModerationEnabled ?? true, val, undefined);
 };
 
+const generatingInvite = ref(false);
+const inviteUrl = computed(() =>
+  props.group?.inviteCode ? `${window.location.origin}/join/${props.group.inviteCode}` : ''
+);
+
+const onCopyInvite = async () => {
+  if (!props.group) return;
+  if (!props.group.inviteCode) {
+    await onRegenerateInvite(true);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(inviteUrl.value);
+    showToast('Ссылка-приглашение скопирована', 'success');
+  } catch {
+    showToast('Не удалось скопировать ссылку', 'error');
+  }
+};
+
+const onRegenerateInvite = async (copyAfter = false) => {
+  if (!props.group || !isAdmin.value || generatingInvite.value) return;
+  generatingInvite.value = true;
+  try {
+    const { data } = await api.post(`/chat/${props.group.id}/invite`);
+    props.group.inviteCode = data.inviteCode;
+    if (copyAfter) {
+      await navigator.clipboard.writeText(`${window.location.origin}/join/${data.inviteCode}`).catch(() => {});
+      showToast('Ссылка создана и скопирована', 'success');
+    } else {
+      showToast('Ссылка-приглашение обновлена', 'success');
+    }
+  } catch {
+    showToast('Не удалось создать ссылку', 'error');
+  } finally {
+    generatingInvite.value = false;
+  }
+};
+
 const onToggleBlockProfanity = () => {
   if (!props.group) return;
   const next = !(props.group.blockProfanity ?? false);
@@ -256,6 +295,27 @@ const roleLabel = (role: number) =>
                 <p class="text-xs text-(--text-muted)">{{ group.members.length }} участн.</p>
               </div>
             </div>
+          </div>
+
+          <!-- Ссылка-приглашение -->
+          <div v-if="isAdmin" class="p-3 rounded-lg surface-subtle border border-(--border-hairline) space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs font-semibold">Ссылка-приглашение</p>
+              <button v-if="group.inviteCode"
+                      @click="onRegenerateInvite(false)"
+                      :disabled="generatingInvite"
+                      class="text-[11px] font-medium text-(--text-muted) hover:text-(--text-ink) disabled:opacity-50">
+                Сбросить
+              </button>
+            </div>
+            <div v-if="group.inviteCode" class="text-[11px] font-mono text-(--text-secondary) truncate px-2.5 py-1.5 rounded-md surface-sheet border border-(--border-hairline) select-text">
+              {{ inviteUrl }}
+            </div>
+            <button @click="onCopyInvite"
+                    :disabled="generatingInvite"
+                    class="w-full py-1.5 rounded-lg bg-(--chat-accent)/15 text-(--chat-accent) hover:bg-(--chat-accent)/25 text-xs font-semibold transition-colors disabled:opacity-50">
+              {{ group.inviteCode ? 'Скопировать ссылку' : 'Создать ссылку' }}
+            </button>
           </div>
 
           <!-- Автоматическая модерация -->
