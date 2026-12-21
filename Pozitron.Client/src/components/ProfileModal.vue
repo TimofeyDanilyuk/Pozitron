@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/auth';
 import { useTheme, ACCENT_PRESETS, SURFACE_PRESETS } from '../composables/useTheme';
 import { useSound } from '../composables/useSound';
 import { useToast } from '../composables/useToast';
+import EmojiPicker from './EmojiPicker.vue';
 import {
   X,
   Camera,
@@ -64,20 +65,6 @@ const userPrefix = ref('');
 const usernameError = ref('');
 const isSavingProfile = ref(false);
 const isEmojiPickerOpen = ref(false);
-const emojiSearch = ref('');
-
-const emojiCategories = [
-  { label: 'Смайлы', emojis: ['😀','😁','😂','🤣','😃','😄','😅','😆','😉','😊','😋','😎','😍','🥰','😘','🙂','🤗','🤩','🤔','😐','😶','🙄','😏','😢','😭','😤','😠','😡','🤬','😷','🤒','🥱'] },
-  { label: 'Жесты', emojis: ['👋','✋','👌','✌️','🤞','👍','👎','✊','👏','🙌','🙏','💪','🦾'] },
-  { label: 'Сердца', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','💕','💞','💓','💗','💖','💘','💝'] },
-  { label: 'Символы', emojis: ['✨','⭐','🌟','💫','⚡','🔥','🌈','☄️','🌊','💥','🎉','🎊','🎁','🏆','🎯','🎲','🎨'] }
-];
-
-const filteredProfileEmojis = computed(() => {
-  if (!emojiSearch.value.trim()) return emojiCategories;
-  const all = emojiCategories.flatMap(c => c.emojis);
-  return [{ label: 'Все символы', emojis: all }];
-});
 
 const currentAvatar = computed(() => auth.user?.avatarUrl || '');
 
@@ -115,7 +102,6 @@ watch(
       userPrefix.value = auth.user?.emojiPrefix || '';
       usernameError.value = '';
       isEmojiPickerOpen.value = false;
-      emojiSearch.value = '';
       resetPasswordForm();
     }
   }
@@ -288,23 +274,12 @@ const submitPasswordChange = async () => {
               </div>
 
               <Transition name="picker">
-                <div v-if="isEmojiPickerOpen" class="mt-2 surface-subtle border border-(--border-hairline) rounded-lg overflow-hidden" @click.stop>
-                  <div class="p-2 border-b border-(--border-hairline)">
-                    <input v-model="emojiSearch" type="text" placeholder="Поиск эмодзи..."
-                           class="w-full surface-sheet border border-(--border-hairline) rounded-md px-3 py-1.5 text-xs outline-none select-text text-(--text-ink)">
-                  </div>
-                  <div class="max-h-40 overflow-y-auto thin-scroll p-2 space-y-2.5">
-                    <div v-for="cat in filteredProfileEmojis" :key="cat.label">
-                      <p class="text-[10px] font-bold text-(--text-muted) uppercase px-1 mb-1">{{ cat.label }}</p>
-                      <div class="flex flex-wrap gap-0.5">
-                        <button v-for="emoji in cat.emojis" :key="emoji" @click="userPrefix = emoji; isEmojiPickerOpen = false"
-                                :class="['w-8 h-8 flex items-center justify-center rounded-md text-lg transition-colors', userPrefix === emoji ? 'bg-(--chat-accent)/25 ring-1 ring-(--chat-accent)' : 'hover:bg-(--sheet-hover)']">
-                          {{ emoji }}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <EmojiPicker
+                  v-if="isEmojiPickerOpen"
+                  class="mt-2"
+                  :selected="userPrefix"
+                  @select="(e) => { userPrefix = e; isEmojiPickerOpen = false; }"
+                />
               </Transition>
             </div>
 
